@@ -1,0 +1,7 @@
+{
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": "{\"data\":{\"login\":{\"accessToken\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXdheW9taS1zZXJ2ZXIiLCJhdWQiOiJzdXdheW9taS1zZXJ2ZXItYXBpIiwidG9rZW5fdHlwZSI6ImFjY2VzcyIsImV4cCI6MTc5NjQ3MDAwMX0.AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09o\",\"refreshToken\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXdheW9taS1zZXJ2ZXIiLCJhdWQiOiJzdXdheW9taS1zZXJ2ZXItYXBpIiwidG9rZW5fdHlwZSI6InJlZnJlc2giLCJleHAiOjE3OTY0NzAwMDJ9.AgkQFx4lLDM6QUhPVl1ka3J5gIeOlZyjqrG4v8bN1Ns\"}}}"
+}

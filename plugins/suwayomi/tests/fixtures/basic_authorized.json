@@ -1,0 +1,8 @@
+{
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json",
+  "Set-Cookie": "JSESSIONID=node01a2b3c4d5e6f7g8h9i0j1k2l3m.node0; Path=/; HttpOnly; SameSite=Strict, suwayomi-basic-csrf=00000000-aaaa-4bbb-8ccc-000000000000; Path=/; HttpOnly; SameSite=Strict"
+ },
+ "body": "{\"data\":{\"settings\":{\"authMode\":\"BASIC_AUTH\"}}}"
+}

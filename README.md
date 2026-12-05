@@ -49,7 +49,7 @@ You need Rust with the WebAssembly target and `ito-pkg`, pinned to the revision 
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install --git https://github.com/AtiinLabs/ito-pkg --rev 96504ce21eba53a0a3ae6664821b3bce52b229e0 --locked
+cargo install --git https://github.com/AtiinLabs/ito-pkg --rev 6415bb3095aa609bcc96a88c68d3a56effc07826 --locked
 ```
 
 Then, in a plugin's directory:

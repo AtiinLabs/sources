@@ -1,0 +1,1 @@
+{"data":{"fetchChapterPages":null},"errors":[{"message":"Exception while fetching data (/fetchChapterPages) : Collection is empty.\r\n\r\njava.util.NoSuchElementException: Collection is empty.","locations":[{"line":1,"column":51}],"path":["fetchChapterPages"]}]}
