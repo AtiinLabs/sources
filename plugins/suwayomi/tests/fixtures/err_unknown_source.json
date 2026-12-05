@@ -1,0 +1,1 @@
+{"data":{"fetchSourceManga":null},"errors":[{"message":"Exception while fetching data (/fetchSourceManga) : null\r\n\r\njava.lang.NullPointerException","locations":[{"line":1,"column":51}],"path":["fetchSourceManga"]}]}

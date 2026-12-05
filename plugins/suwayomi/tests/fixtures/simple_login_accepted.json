@@ -1,0 +1,9 @@
+{
+ "status": 303,
+ "headers": {
+  "Content-Type": "text/plain",
+  "Set-Cookie": "JSESSIONID=node01a2b3c4d5e6f7g8h9i0j1k2l3m.node0; Path=/; HttpOnly; SameSite=Strict",
+  "Location": "/"
+ },
+ "body": "See Other"
+}
