@@ -13,7 +13,7 @@ concurrency:
 env:
   # The ito-pkg revision that packs the plugins, verifies the packages and builds the repository
   # index. It accepts the Ito 1.8 host imports (`net_v3`, `protected` and the rest).
-  ITO_PKG_REV: 6415bb3095aa609bcc96a88c68d3a56effc07826
+  ITO_PKG_REV: 404dba131b1af7c121995807633d3b21c302f967
   # When set to an ABI number, `ito-pkg pack` (through its environment variable) and
   # `ito-pkg verify` (through `--expect-abi`) fail for any plugin built for a different ABI.
   ITO_EXPECTED_ABI: "3"
