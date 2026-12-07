@@ -39,6 +39,12 @@ pub enum Failure {
     /// Anything else: a response that isn't Komga's JSON, an unexpected status, a refused
     /// image path, or an error from the host itself.
     Other(Error),
+    /// The plugin refused to act, before or instead of asking the server: a fixed diagnostic
+    /// code a sync result can carry, with the sentence for the user.
+    Refused {
+        code: &'static str,
+        message: &'static str,
+    },
 }
 
 impl From<Error> for Failure {
@@ -55,6 +61,7 @@ impl From<Failure> for Error {
             Failure::Rejected(message) => Error::Unauthorized(message),
             Failure::Unreachable => Error::Net(UNREACHABLE.to_owned()),
             Failure::Other(error) => error,
+            Failure::Refused { message, .. } => Error::Host(message.to_owned()),
         }
     }
 }
@@ -97,7 +104,29 @@ pub fn invalid_image_path() -> Failure {
 }
 
 pub fn invalid_book_key() -> Failure {
-    other("Komga can't sync progress for an invalid book key.")
+    refused(
+        "key.invalid",
+        "Komga can't use an invalid book, series or library key.",
+    )
+}
+
+/// A request Ito or the page asked for which the plugin will not make.
+pub fn refused(code: &'static str, message: &'static str) -> Failure {
+    Failure::Refused { code, message }
+}
+
+/// Like [`check_status`], but only `expected` is an acknowledgment. Komga answers writes with
+/// an empty 202 or 204, so any other 2xx (a gateway's sign-in page, say) was not Komga
+/// applying the request and must not be reported as success.
+pub fn check_acknowledged(status: i32, expected: i32, auth: &Auth) -> Result<()> {
+    check_status(status, auth)?;
+    if status == expected {
+        Ok(())
+    } else {
+        Err(other(format!(
+            "Komga returned an unexpected response (HTTP {status})."
+        )))
+    }
 }
 
 /// `Ok` for a 2xx status, otherwise the sentence for that failure.

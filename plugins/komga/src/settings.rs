@@ -7,7 +7,9 @@ use std::fmt;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use ito_rs::models::{Setting, SettingIssue, SettingsSchema};
+use ito_rs::controls::{Control, ControlKind, ControlSection, SettingsForm, TextControl};
+use ito_rs::models::SettingIssue;
+use ito_rs::site::{HttpPolicy, OriginUse, SiteDeclaration, UserOrigin};
 
 use crate::error::{self, Result};
 use crate::host::Host;
@@ -18,32 +20,53 @@ pub const USERNAME: &str = "username";
 pub const PASSWORD: &str = "password";
 
 /// The settings screen Ito shows for this plugin.
-pub fn schema() -> SettingsSchema {
-    SettingsSchema {
-        settings: vec![
-            Setting::Text {
-                id: SERVER_URL.into(),
-                name: "Server URL".into(),
-                summary: Some("https://komga.example.com".into()),
-                default_value: String::new(),
-            },
-            Setting::Secret {
-                id: API_KEY.into(),
-                name: "API key".into(),
-                summary: Some("Komga ≥ 1.20: Account settings → API keys".into()),
-            },
-            Setting::Text {
-                id: USERNAME.into(),
-                name: "Username".into(),
-                summary: Some("Only used when no API key is set".into()),
-                default_value: String::new(),
-            },
-            Setting::Secret {
-                id: PASSWORD.into(),
-                name: "Password".into(),
-                summary: None,
-            },
-        ],
+///
+/// The server URL is a URL control because Ito treats it as the user's server (see [`site`]);
+/// the API key and the password are secrets, so the host keeps them out of plain storage and
+/// backups.
+pub fn form() -> SettingsForm {
+    let mut server = Control::text(SERVER_URL, "Server URL", "");
+    server.summary = Some("The address of your Komga server. A reverse-proxy path is kept.".into());
+    if let ControlKind::Text(text) = &mut server.kind {
+        text.flags = TextControl::URL;
+        text.placeholder = Some("https://komga.example.com".into());
+    }
+    let mut api_key = Control::secret(API_KEY, "API key");
+    api_key.summary = Some("Komga ≥ 1.20: Account settings → API keys".into());
+    let mut username = Control::text(USERNAME, "Username", "");
+    username.summary = Some("Only used when no API key is set".into());
+    let password = Control::secret(PASSWORD, "Password");
+    SettingsForm::new(vec![
+        ControlSection::new("connection", "Connection")
+            .control(server)
+            .control(api_key)
+            .control(username)
+            .control(password),
+    ])
+}
+
+/// The server the user configured, as Ito's site authority: Ito asks the user to approve this
+/// one origin and then allows sync, management pages, actions and images against it.
+///
+/// Changing the API key, the username or the password replaces the account the approval was
+/// given for, so Ito asks again; the username is the only non-secret label for it.
+pub fn site() -> SiteDeclaration {
+    SiteDeclaration {
+        v: 1,
+        user_origin: Some(UserOrigin {
+            setting_id: SERVER_URL.into(),
+            label: Some("Komga server".into()),
+            http: HttpPolicy::PrivateNetworkOnly,
+            uses: vec![
+                OriginUse::Sync,
+                OriginUse::Pages,
+                OriginUse::Actions,
+                OriginUse::Images,
+            ],
+            account_setting_ids: vec![API_KEY.into(), USERNAME.into(), PASSWORD.into()],
+            account_label_setting_id: Some(USERNAME.into()),
+        }),
+        manifest_origin: None,
     }
 }
 
@@ -417,43 +440,59 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_schema_declares_the_four_settings_the_host_expects() {
-        let schema = schema();
-        let ids: Vec<&str> = schema
-            .settings
-            .iter()
-            .map(|setting| match setting {
-                Setting::Text { id, .. } | Setting::Secret { id, .. } => id.as_str(),
-                other => panic!("unexpected setting {other:?}"),
-            })
-            .collect();
-        assert_eq!(ids, ["server_url", "api_key", "username", "password"]);
-
-        // Credentials are secrets, so the host keeps them out of plain storage and backups.
-        assert!(matches!(&schema.settings[0], Setting::Text { name, .. } if name == "Server URL"));
-        assert!(matches!(&schema.settings[1], Setting::Secret { name, .. } if name == "API key"));
-        assert!(matches!(&schema.settings[2], Setting::Text { name, .. } if name == "Username"));
-        assert!(matches!(&schema.settings[3], Setting::Secret { name, .. } if name == "Password"));
-        assert!(matches!(
-            &schema.settings[0],
-            Setting::Text { summary: Some(hint), default_value, .. }
-                if hint == "https://komga.example.com" && default_value.is_empty()
-        ));
-        assert!(matches!(
-            &schema.settings[1],
-            Setting::Secret { summary: Some(hint), .. }
-                if hint == "Komga ≥ 1.20: Account settings → API keys"
-        ));
+    fn controls() -> Vec<Control> {
+        form()
+            .sections
+            .into_iter()
+            .flat_map(|section| section.controls)
+            .collect()
     }
 
     #[test]
-    fn the_schema_survives_the_wire_format_the_host_decodes() {
-        let bytes = ito_rs::postcard::to_allocvec(&schema()).unwrap();
-        let decoded: SettingsSchema = ito_rs::postcard::from_bytes(&bytes).unwrap();
-        assert_eq!(decoded.settings.len(), 4);
-        assert!(matches!(&decoded.settings[1], Setting::Secret { id, .. } if id == "api_key"));
-        assert!(matches!(&decoded.settings[3], Setting::Secret { id, .. } if id == "password"));
+    fn the_form_declares_the_four_settings_the_host_expects() {
+        let controls = controls();
+        let ids: Vec<&str> = controls.iter().map(|control| control.id.as_str()).collect();
+        assert_eq!(ids, ["server_url", "api_key", "username", "password"]);
+        // Credentials are secrets, so the host keeps them out of plain storage and backups.
+        assert!(
+            matches!(&controls[0].kind, ControlKind::Text(text) if text.flags == TextControl::URL)
+        );
+        assert!(matches!(&controls[1].kind, ControlKind::Secret(_)));
+        assert!(matches!(&controls[2].kind, ControlKind::Text(text) if text.flags == 0));
+        assert!(matches!(&controls[3].kind, ControlKind::Secret(_)));
+        assert_eq!(
+            controls[1].summary.as_deref(),
+            Some("Komga ≥ 1.20: Account settings → API keys")
+        );
+    }
+
+    #[test]
+    fn the_site_names_controls_the_host_can_bind_to_the_server_and_account() {
+        use ito_rs::wire::Envelope;
+        let declaration = site();
+        declaration.validate().unwrap();
+        let origin = declaration.user_origin.expect("a user origin");
+        let controls = controls();
+        let kind = |id: &str| {
+            let mut matching = controls.iter().filter(|control| control.id == id);
+            let control = matching.next().expect("the control exists");
+            assert!(matching.next().is_none(), "{id} is unique");
+            &control.kind
+        };
+        // The host accepts only a URL-flagged text control as the server address.
+        assert!(
+            matches!(kind(&origin.setting_id), ControlKind::Text(text) if text.flags == TextControl::URL)
+        );
+        // Every credential that identifies the account is covered, and none of them is the label.
+        let mut account = origin.account_setting_ids.clone();
+        account.sort();
+        assert_eq!(account, ["api_key", "password", "username"]);
+        assert!(matches!(kind("api_key"), ControlKind::Secret(_)));
+        assert!(matches!(kind("password"), ControlKind::Secret(_)));
+        // The label is ordinary text shown in the consent sheet, never a secret.
+        assert_eq!(origin.account_label_setting_id.as_deref(), Some("username"));
+        assert!(matches!(kind("username"), ControlKind::Text(text) if text.flags == 0));
+        assert_eq!(origin.http, HttpPolicy::PrivateNetworkOnly);
     }
 
     fn issues(host: &FakeHost) -> Vec<(String, String)> {

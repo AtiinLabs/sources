@@ -347,7 +347,8 @@ mod tests {
     const ON_DECK: &str = "/api/v1/books/ondeck?page=0&size=20";
     const NEW: &str = "/api/v1/series/new?page=0&size=20";
     const UPDATED: &str = "/api/v1/series/updated?page=0&size=20";
-    const ALL_SERIES: &str = "/api/v1/series/list?page=0&size=20&sort=metadata.titleSort,asc";
+    const ALL_SERIES: &str =
+        "/api/v1/series/list?page=0&size=20&sort=metadata.titleSort,asc&sort=created,asc";
     const LIBRARIES: &str = "/api/v1/libraries";
 
     fn home_host() -> FakeHost {
@@ -571,7 +572,7 @@ mod tests {
             )
             .respond(
                 Method::Post,
-                &format!("{BASE}/api/v1/series/list?page=0&size=20&sort=metadata.titleSort,asc"),
+                &format!("{BASE}/api/v1/series/list?page=0&size=20&sort=metadata.titleSort,asc&sort=created,asc"),
                 200,
                 fixtures::SERIES_LIST,
             );
@@ -772,7 +773,7 @@ mod tests {
     fn listing_a_library_filters_to_it_and_pages_from_one() {
         let host = FakeHost::configured().json(
             Method::Post,
-            "/api/v1/series/list?page=1&size=20&sort=metadata.titleSort,asc",
+            "/api/v1/series/list?page=1&size=20&sort=metadata.titleSort,asc&sort=created,asc",
             fixtures::SERIES_LIST_FIRST_PAGE,
         );
         let listing = Listing {
@@ -846,7 +847,7 @@ mod tests {
             )
             .json(
                 Method::Post,
-                "/api/v1/books/list?page=0&size=500&sort=metadata.numberSort,asc",
+                "/api/v1/books/list?page=0&size=500&sort=metadata.numberSort,asc&sort=url,asc",
                 fixtures::BOOKS_NIGHT_HARBOR,
             )
     }

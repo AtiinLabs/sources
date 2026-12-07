@@ -1,10 +1,15 @@
-//! Komga for Ito: read a self-hosted [Komga](https://komga.org) server's libraries in the app.
+//! Komga for Ito: read a self-hosted [Komga](https://komga.org) server's libraries in the app,
+//! keep reading progress in step with it, and scan its libraries.
 //!
 //! The plugin has no configuration of its own. The user enters the server URL and an API key
 //! (or a username and password) in the plugin's settings, and every call reads them afresh
-//! from the host. The modules, from the outside in:
+//! from the host. The server URL is the user's declared server: Ito asks the user to approve it
+//! before any sync, management page, action or image request reaches it. The modules, from the
+//! outside in:
 //!
-//! - [`service`]: one function per `MangaProvider` method.
+//! - [`service`]: one function per reader `MangaProvider` method.
+//! - [`sync`]: read state and page progress, pushed and pulled.
+//! - [`actions`] and [`management`]: the Libraries page and its scan actions.
 //! - [`api`]: Komga's REST endpoints, authenticated from the settings.
 //! - [`mapping`]: Komga's series and books as Ito's titles, chapters and pages.
 //! - [`dto`]: the JSON Komga sends.
@@ -13,27 +18,37 @@
 //! - [`host`]: the one seam to the Ito runtime, which lets the tests run without it.
 
 use ito_rs::Result;
+use ito_rs::controls::SettingsForm;
 #[cfg(target_arch = "wasm32")]
 use ito_rs::export_manga_plugin;
+use ito_rs::features::Features;
 use ito_rs::models::manga::{Chapter, Manga, PageResult};
 use ito_rs::models::{
     FilterItem, HomeLayout, Listing, Page, PluginImageRequest, SettingIssue, SettingsAction,
-    SettingsSchema,
 };
 use ito_rs::provider::MangaProvider;
 
+pub mod actions;
 pub mod api;
 pub mod dto;
 pub mod epub;
 pub mod error;
 pub mod host;
+pub mod management;
 pub mod mapping;
 pub mod service;
 pub mod settings;
+pub mod sync;
 pub mod time;
 
 #[cfg(test)]
 mod testing;
+
+#[cfg(test)]
+mod platform_tests;
+
+#[cfg(test)]
+mod live_tests;
 
 use host::ItoHost;
 
@@ -43,12 +58,54 @@ const TEST_CONNECTION: &str = service::TEST_CONNECTION;
 pub struct Komga;
 
 impl MangaProvider for Komga {
+    const FEATURES: Features = Features::SYNC_PUSH
+        .union(Features::SYNC_PULL)
+        .union(Features::ACTIONS)
+        .union(Features::PAGES)
+        .union(Features::USER_ORIGIN);
+
+    fn get_site_declaration() -> Result<ito_rs::site::SiteDeclaration> {
+        Ok(settings::site())
+    }
+
+    fn get_sync_info() -> Result<ito_rs::sync::SyncInfo> {
+        Ok(sync::info())
+    }
+
+    fn sync_push(request: ito_rs::sync::SyncPushRequest) -> Result<ito_rs::sync::SyncPushResponse> {
+        Ok(sync::push(&ItoHost, &request)?)
+    }
+
+    fn sync_pull(request: ito_rs::sync::SyncPullRequest) -> Result<ito_rs::sync::SyncPullResponse> {
+        Ok(sync::pull(&ItoHost, &request)?)
+    }
+
+    fn get_actions(
+        query: ito_rs::actions::ActionsQuery,
+    ) -> Result<Vec<ito_rs::actions::ActionDescriptor>> {
+        Ok(actions::list(&query.target))
+    }
+
+    fn run_action(
+        request: ito_rs::actions::ActionRequest,
+    ) -> Result<ito_rs::actions::ActionResult> {
+        Ok(actions::run(&ItoHost, request)?)
+    }
+
+    fn get_management() -> Result<ito_rs::pages::ManagementIndex> {
+        Ok(management::index())
+    }
+
+    fn get_page(request: ito_rs::pages::PageRequest) -> Result<ito_rs::pages::ManagementPage> {
+        Ok(management::page(&ItoHost, &request)?)
+    }
+
     fn get_home() -> Result<HomeLayout> {
         service::home(&ItoHost)
     }
 
-    fn get_settings() -> Option<SettingsSchema> {
-        Some(settings::schema())
+    fn get_settings_form() -> Result<SettingsForm> {
+        Ok(settings::form())
     }
 
     fn get_settings_actions() -> Result<Vec<SettingsAction>> {
@@ -114,7 +171,6 @@ export_manga_plugin!(Komga);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ito_rs::models::Setting;
     use serde_json::Value;
 
     fn manifest() -> Value {
@@ -123,9 +179,10 @@ mod tests {
 
     #[test]
     fn the_plugin_offers_the_settings_screen_through_the_provider() {
-        let schema = Komga::get_settings().expect("the plugin has settings");
-        assert_eq!(schema.settings.len(), 4);
-        assert!(matches!(&schema.settings[0], Setting::Text { id, .. } if id == "server_url"));
+        let form = Komga::get_settings_form().expect("the plugin has a settings form");
+        let controls: Vec<_> = form.sections.iter().flat_map(|s| &s.controls).collect();
+        assert_eq!(controls.len(), 4);
+        assert_eq!(controls[0].id, "server_url");
     }
 
     #[test]
@@ -136,6 +193,43 @@ mod tests {
             .map(|action| action.id)
             .collect();
         assert_eq!(ids, [TEST_CONNECTION]);
+    }
+
+    #[test]
+    fn the_manifest_opts_in_to_exactly_the_platform_features_the_plugin_exports() {
+        let manifest = manifest();
+        let declared: Vec<&str> = manifest["features"]
+            .as_array()
+            .expect("the manifest lists its features")
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect();
+        let exported: Vec<&str> = Features::NAMED
+            .iter()
+            .filter(|(_, feature)| Komga::FEATURES.contains(*feature))
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(declared, exported);
+        assert_eq!(
+            exported,
+            ["sync_push", "sync_pull", "actions", "pages", "user_origin"]
+        );
+        // The platform APIs need Ito 1.9, and the manifest is the plugin's own version.
+        assert_eq!(manifest["min_app_version"], "1.9.0");
+        assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn the_provider_serves_every_declared_platform_export() {
+        use ito_rs::wire::Envelope;
+        Komga::get_site_declaration().unwrap().validate().unwrap();
+        Komga::get_sync_info().unwrap().validate().unwrap();
+        Komga::get_management().unwrap().validate().unwrap();
+        // Komga has no categories, so the optional category export stays unsupported.
+        assert!(matches!(
+            Komga::sync_categories(),
+            Err(ito_rs::Error::Unsupported)
+        ));
     }
 
     #[test]

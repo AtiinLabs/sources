@@ -175,11 +175,15 @@ fn sort_key(chapter: &Chapter) -> f64 {
     chapter.chapter.unwrap_or(f64::NEG_INFINITY)
 }
 
-fn chapter(book: &BookDto) -> Chapter {
-    let number = book
-        .metadata
+/// A book's chapter number if it is one the SDK accepts.
+pub fn chapter_number(book: &BookDto) -> Option<f64> {
+    book.metadata
         .number_sort
-        .filter(|number| number.is_finite() && number.abs() <= ito_rs::catalog::MAX_ABS_NUMBER);
+        .filter(|number| number.is_finite() && number.abs() <= ito_rs::catalog::MAX_ABS_NUMBER)
+}
+
+fn chapter(book: &BookDto) -> Chapter {
+    let number = chapter_number(book);
     Chapter {
         title: chapter_title(&book.metadata.title, number),
         chapter: number,
@@ -212,7 +216,6 @@ fn chapter_title(title: &str, number: Option<f64>) -> Option<String> {
         Some(title.to_owned())
     }
 }
-
 
 fn restates_number(title: &str, number: Option<f64>) -> bool {
     let Some(number) = number else { return false };
