@@ -52,7 +52,9 @@ impl fmt::Debug for HttpRequest {
 /// What the plugin remembers between calls inside one wasm instance and never writes down.
 #[derive(Default)]
 pub struct SessionMemory {
-    /// The `ui_login` access token. Short lived, so it is never persisted.
+    /// Host wall-clock deadline for a checked cookie or access token.
+    pub auth_valid_until_ms: i64,
+    /// The `ui_login` access token, mirrored in the atomic secret envelope.
     pub access_token: Option<String>,
     /// The `simple_login` session cookie value.
     pub session_cookie: Option<String>,
@@ -89,6 +91,9 @@ impl fmt::Debug for SessionMemory {
 }
 
 pub trait Host {
+    /// UTC Unix milliseconds supplied by the host, including frozen clocks in tests.
+    fn now_ms(&self) -> i64;
+
     /// A setting, secret or stored token as the plugin should see it (user secret, then token,
     /// then saved value), or `None` if there is none.
     ///
@@ -177,6 +182,10 @@ fn net_v3_available() -> bool {
 pub struct ItoHost;
 
 impl Host for ItoHost {
+    fn now_ms(&self) -> i64 {
+        ito_rs::clock::now_ms()
+    }
+
     fn get_setting(&self, key: &str) -> Result<Option<String>> {
         ito_rs::defaults::get(key)
     }

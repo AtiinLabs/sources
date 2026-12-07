@@ -5,21 +5,21 @@
 //!
 //! - `none`: nothing.
 //! - `basic_auth`: `Authorization: Basic …` on every request.
-//! - `ui_login`: `Authorization: Bearer <access token>`. The short-lived access token lives in
-//!   memory only; the long-lived refresh token is stored as a secret and exchanged for a new
-//!   access token, or the username and password sign in again.
+//! - `ui_login`: `Authorization: Bearer <access token>`. Access and refresh tokens are stored
+//!   with their identity in the same secret envelope. The host clock controls access-token
+//!   reuse; refresh or a new username/password login obtains the next token.
 //! - `simple_login`: `Cookie: JSESSIONID=<value>` from the server's HTML login form, stored
 //!   as a secret.
 //!
-//! The SDK has no clock, so freshness is reactive: a request that comes back unauthorized
-//! signs in once more, and an image request first checks the credential it is about to hand
-//! to the host's native fetch.
+//! Host-clock deadlines allow native images to reuse checked credentials. Identity and all
+//! tokens are persisted together in one secret envelope, never in independent binding writes.
 
 use std::fmt;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ito_rs::net::NetResponse;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::dto::{AuthCheckData, LoginData, LoginTokens, RefreshTokenData};
@@ -29,12 +29,23 @@ use crate::host::{Host, HttpRequest, Method, SessionMemory};
 use crate::queries;
 use crate::settings::{Access, Config, Credentials};
 
-/// Where the `ui_login` refresh token is stored.
-const REFRESH_KEY: &str = "token.refresh";
-/// Where the `simple_login` session cookie value is stored.
-const COOKIE_KEY: &str = "token.cookie";
-/// The identity (server, mode, user) the stored tokens were minted for.
-const BIND_KEY: &str = "token.bind";
+/// Atomic secret storage: an identity is never written separately from its tokens.
+const SESSION_KEY: &str = "token.session.v1";
+const REFRESH_KEY: &str = "refresh";
+const COOKIE_KEY: &str = "cookie";
+/// Check cookies every five minutes, within the server's documented idle lifetime.
+const COOKIE_WINDOW_MS: i64 = 5 * 60 * 1000;
+/// Refresh before native transfers encounter expiry.
+const EXPIRY_MARGIN_MS: i64 = 30 * 1000;
+
+#[derive(Default, Deserialize, Serialize)]
+struct StoredSession {
+    identity: String,
+    refresh: Option<String>,
+    access: Option<String>,
+    cookie: Option<String>,
+    valid_until_ms: i64,
+}
 const COOKIE_NAME: &str = "JSESSIONID";
 
 pub type Headers = Vec<(String, String)>;
@@ -93,9 +104,7 @@ impl<'a, H: Host> Session<'a, H> {
         })
     }
 
-    /// The headers of a native image fetch, with a credential checked or minted just now: the
-    /// host fetches the image later without the plugin, and without a clock the plugin cannot
-    /// tell how old a stored credential is.
+    /// Native image credentials are reused within their host-clock validity window.
     ///
     /// # Errors
     /// See [`Session::headers`].
@@ -103,7 +112,7 @@ impl<'a, H: Host> Session<'a, H> {
         Ok(match &self.config.access {
             Access::None => Vec::new(),
             Access::BasicAuth(credentials) => vec![basic_header(credentials)],
-            Access::UiLogin(_) => vec![bearer_header(&self.mint_access_token()?)],
+            Access::UiLogin(_) => vec![bearer_header(&self.access_token()?)],
             Access::SimpleLogin(_) => vec![cookie_header(&self.checked_session_cookie()?)],
         })
     }
@@ -111,14 +120,24 @@ impl<'a, H: Host> Session<'a, H> {
     /// Forgets the credential the server just refused, so the next [`Session::headers`] gets
     /// a new one.
     pub fn reject(&self) {
-        self.host.with_memory(|memory| match &self.config.access {
-            Access::UiLogin(_) => memory.access_token = None,
-            Access::SimpleLogin(_) => {
-                memory.session_cookie = None;
-                memory.cookie_rejected = true;
+        self.host.with_memory(|memory| {
+            memory.auth_valid_until_ms = 0;
+            match &self.config.access {
+                Access::UiLogin(_) => memory.access_token = None,
+                Access::SimpleLogin(_) => {
+                    memory.session_cookie = None;
+                    memory.cookie_rejected = true;
+                }
+                Access::None | Access::BasicAuth(_) => {}
             }
-            Access::None | Access::BasicAuth(_) => {}
         });
+        if self.remembers() {
+            let mut stored = self.load_stored();
+            stored.access = None;
+            stored.cookie = None;
+            stored.valid_until_ms = 0;
+            self.save_stored(&stored);
+        }
     }
 
     /// Takes over a session cookie the server rotated in an authorized response.
@@ -155,33 +174,59 @@ impl<'a, H: Host> Session<'a, H> {
         self.persist == Persist::Tokens
     }
 
-    /// A stored token, if it was minted for this identity. Tokens minted for another server,
-    /// mode or user are deleted.
-    fn stored(&self, key: &str) -> Option<String> {
+    fn load_stored(&self) -> StoredSession {
         if !self.remembers() {
-            return None;
+            return StoredSession::default();
         }
-        let bound = self.host.get_setting(BIND_KEY).ok().flatten();
-        if bound.as_deref() != Some(self.config.identity().as_str()) {
-            if bound.is_some() {
-                for stale in [REFRESH_KEY, COOKIE_KEY, BIND_KEY] {
-                    self.host.remove_secret(stale);
-                }
-            }
-            return None;
-        }
-        self.host
-            .get_setting(key)
+        let stored = self
+            .host
+            .get_setting(SESSION_KEY)
             .ok()
             .flatten()
-            .filter(|token| !token.is_empty())
+            .and_then(|value| serde_json::from_str::<StoredSession>(&value).ok());
+        match stored {
+            Some(stored) if stored.identity == self.config.identity() => stored,
+            Some(_) => {
+                self.host.remove_secret(SESSION_KEY);
+                StoredSession::default()
+            }
+            None => StoredSession::default(),
+        }
+    }
+
+    fn save_stored(&self, stored: &StoredSession) {
+        if self.remembers()
+            && let Ok(value) = serde_json::to_string(stored)
+        {
+            self.host.set_secret(SESSION_KEY, &value);
+        }
+    }
+
+    fn stored(&self, key: &str) -> Option<String> {
+        let stored = self.load_stored();
+        match key {
+            REFRESH_KEY => stored.refresh,
+            COOKIE_KEY => stored.cookie,
+            _ => None,
+        }
+        .filter(|token| !token.is_empty())
     }
 
     fn store(&self, key: &str, token: &str) {
-        if self.remembers() {
-            self.host.set_secret(BIND_KEY, &self.config.identity());
-            self.host.set_secret(key, token);
+        if !self.remembers() {
+            return;
         }
+        let mut stored = self.load_stored();
+        stored.identity = self.config.identity();
+        match key {
+            REFRESH_KEY => stored.refresh = Some(token.to_owned()),
+            COOKIE_KEY => {
+                stored.cookie = Some(token.to_owned());
+                stored.valid_until_ms = self.host.now_ms().saturating_add(COOKIE_WINDOW_MS);
+            }
+            _ => return,
+        }
+        self.save_stored(&stored);
     }
 
     fn credentials(&self) -> Result<&'a Credentials> {
@@ -194,10 +239,25 @@ impl<'a, H: Host> Session<'a, H> {
     // ---- ui_login -------------------------------------------------------------------------
 
     fn access_token(&self) -> Result<String> {
-        if self.remembers()
-            && let Some(token) = self.host.with_memory(|memory| memory.access_token.clone())
-        {
-            return Ok(token);
+        let now = self.host.now_ms();
+        if self.remembers() {
+            if let Some(token) = self.host.with_memory(|memory| {
+                (now < memory.auth_valid_until_ms)
+                    .then(|| memory.access_token.clone())
+                    .flatten()
+            }) {
+                return Ok(token);
+            }
+            let mut stored = self.load_stored();
+            if now < stored.valid_until_ms
+                && let Some(token) = stored.access.take()
+            {
+                self.host.with_memory(|memory| {
+                    memory.access_token = Some(token.clone());
+                    memory.auth_valid_until_ms = stored.valid_until_ms;
+                });
+                return Ok(token);
+            }
         }
         self.mint_access_token()
     }
@@ -219,8 +279,16 @@ impl<'a, H: Host> Session<'a, H> {
 
     fn remember_access(&self, token: String) -> String {
         if self.remembers() {
-            self.host
-                .with_memory(|memory| memory.access_token = Some(token.clone()));
+            let valid_until_ms = access_deadline(&token).unwrap_or(self.host.now_ms());
+            self.host.with_memory(|memory| {
+                memory.access_token = Some(token.clone());
+                memory.auth_valid_until_ms = valid_until_ms;
+            });
+            let mut stored = self.load_stored();
+            stored.identity = self.config.identity();
+            stored.access = Some(token.clone());
+            stored.valid_until_ms = valid_until_ms;
+            self.save_stored(&stored);
         }
         token
     }
@@ -311,10 +379,17 @@ impl<'a, H: Host> Session<'a, H> {
         self.sign_in_with_form()
     }
 
-    /// The session cookie, after asking the server whether it still holds. The probe also
-    /// keeps a server session alive while a chapter is read.
+    /// Periodically checks cookies, and otherwise reuses the clock-backed secret envelope.
     fn checked_session_cookie(&self) -> Result<String> {
         let cookie = self.session_cookie()?;
+        let now = self.host.now_ms();
+        if self.remembers() {
+            let until = self.host.with_memory(|memory| memory.auth_valid_until_ms);
+            let until = until.max(self.load_stored().valid_until_ms);
+            if now < until {
+                return Ok(cookie);
+            }
+        }
         let operation = queries::AUTH_CHECK.with(json!({}));
         let request = graphql_request(
             &self.config.base(),
@@ -325,6 +400,12 @@ impl<'a, H: Host> Session<'a, H> {
         match decode_single::<AuthCheckData>(&response) {
             Ok(_) => {
                 self.adopt(&response);
+                self.host.with_memory(|memory| {
+                    memory.auth_valid_until_ms = now.saturating_add(COOKIE_WINDOW_MS)
+                });
+                let mut stored = self.load_stored();
+                stored.valid_until_ms = now.saturating_add(COOKIE_WINDOW_MS);
+                self.save_stored(&stored);
                 Ok(self
                     .host
                     .with_memory(|memory| memory.session_cookie.clone())
@@ -346,6 +427,7 @@ impl<'a, H: Host> Session<'a, H> {
         self.host.with_memory(|memory| {
             memory.session_cookie = Some(cookie);
             memory.cookie_rejected = false;
+            memory.auth_valid_until_ms = self.host.now_ms().saturating_add(COOKIE_WINDOW_MS);
         });
     }
 
@@ -411,6 +493,20 @@ impl<'a, H: Host> Session<'a, H> {
         self.remember_cookie(cookie.clone());
         Ok(cookie)
     }
+}
+
+/// JWT expiry is a cache deadline, not proof of authentication.
+fn access_deadline(token: &str) -> Option<i64> {
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    value
+        .get("exp")?
+        .as_i64()?
+        .checked_mul(1000)?
+        .checked_sub(EXPIRY_MARGIN_MS)
 }
 
 /// `Authorization: Basic base64(user:password)`.
@@ -719,7 +815,7 @@ mod tests {
     }
 
     #[test]
-    fn ui_login_signs_in_once_and_keeps_only_the_refresh_token() {
+    fn ui_login_signs_in_once_and_stores_an_atomic_secret_envelope() {
         let host = ui_host()
             .exchange(Method::Post, GRAPHQL, &["mutation Login"], auth::UI_LOGIN)
             .graphql(&["query SourcesAll"], fixtures::SOURCES);
@@ -741,10 +837,18 @@ mod tests {
             access,
             "the access token is reused"
         );
-        assert_eq!(host.secret_writes(), ["token.bind", "token.refresh"]);
-        let stored = host.stored("token.refresh").unwrap();
-        assert_ne!(stored, access, "the access token is never stored");
-        assert!(host.stored("token.cookie").is_none());
+        assert!(
+            host.secret_writes()
+                .iter()
+                .all(|key| key == "token.session.v1")
+        );
+        let stored = host.stored_token("refresh").unwrap();
+        assert_ne!(stored, access);
+        assert_eq!(
+            host.stored_token("access").as_deref(),
+            Some(access.as_str())
+        );
+        assert!(host.stored_token("cookie").is_none());
     }
 
     #[test]
@@ -761,6 +865,7 @@ mod tests {
         sources(&Client::connect(&host).unwrap()).unwrap();
         // A new wasm instance remembers nothing but the stored token.
         host.with_memory(|memory| memory.access_token = None);
+        host.set_now_ms(1_796_470_100_000);
         sources(&Client::connect(&host).unwrap()).unwrap();
         assert_eq!(
             host.operations(),
@@ -774,15 +879,15 @@ mod tests {
         let refresh = body_json(&host.requests()[2]);
         assert_eq!(
             refresh["variables"]["input"]["refreshToken"].as_str(),
-            host.stored("token.refresh").as_deref()
+            host.stored_token("refresh").as_deref()
         );
     }
 
     #[test]
     fn ui_login_falls_back_to_the_password_when_the_refresh_token_is_rejected() {
         let host = ui_host()
-            .setting("token.refresh", "expired-refresh-token")
-            .setting("token.bind", &Config::load(&ui_host()).unwrap().identity())
+            .token("refresh", "expired-refresh-token")
+            .token_binding(&Config::load(&ui_host()).unwrap().identity())
             .exchange(
                 Method::Post,
                 GRAPHQL,
@@ -801,7 +906,7 @@ mod tests {
             ]
         );
         assert_ne!(
-            host.stored("token.refresh").as_deref(),
+            host.stored_token("refresh").as_deref(),
             Some("expired-refresh-token")
         );
     }
@@ -881,14 +986,14 @@ mod tests {
         let other = FakeHost::signed_in("ui_login").setting("username", "someone-else");
         let stale_identity = Config::load(&other).unwrap().identity();
         let host = ui_host()
-            .setting("token.refresh", "tokens-of-someone-else")
-            .setting("token.bind", &stale_identity)
+            .token("refresh", "tokens-of-someone-else")
+            .token_binding(&stale_identity)
             .exchange(Method::Post, GRAPHQL, &["mutation Login"], auth::UI_LOGIN)
             .graphql(&["query SourcesAll"], fixtures::SOURCES);
         sources(&Client::connect(&host).unwrap()).unwrap();
         assert_eq!(host.operations(), ["mutation Login", "query SourcesAll"]);
         assert_eq!(
-            host.stored("token.bind").unwrap(),
+            host.stored_token("identity").unwrap(),
             Config::load(&host).unwrap().identity()
         );
     }
@@ -898,24 +1003,19 @@ mod tests {
         let other = FakeHost::signed_in("ui_login").setting("username", "someone-else");
         let stale_identity = Config::load(&other).unwrap().identity();
         let host = ui_host()
-            .setting("token.refresh", "tokens-of-someone-else")
-            .setting("token.cookie", "cookie-of-someone-else")
-            .setting("token.bind", &stale_identity)
+            .token("refresh", "tokens-of-someone-else")
+            .token("cookie", "cookie-of-someone-else")
+            .token_binding(&stale_identity)
             .exchange(Method::Post, GRAPHQL, &["mutation Login"], auth::UI_LOGIN)
             .graphql(&["query SourcesAll"], fixtures::SOURCES);
         sources(&Client::connect(&host).unwrap()).unwrap();
         let removed = host.secret_removals();
-        for key in ["token.refresh", "token.cookie", "token.bind"] {
-            assert!(
-                removed.iter().any(|k| k == key),
-                "{key} was not removed: {removed:?}"
-            );
-        }
+        assert!(removed.iter().any(|key| key == "token.session.v1"));
         assert_ne!(
-            host.stored("token.refresh").as_deref(),
+            host.stored_token("refresh").as_deref(),
             Some("tokens-of-someone-else")
         );
-        assert!(host.stored("token.cookie").is_none());
+        assert!(host.stored_token("cookie").is_none());
     }
 
     #[test]
@@ -940,8 +1040,8 @@ mod tests {
         // Tokens exist for this very account, but the draft password is wrong.
         let identity = Config::load(&ui_host()).unwrap().identity();
         let host = ui_host()
-            .setting("token.refresh", "stored-refresh-token")
-            .setting("token.bind", &identity)
+            .token("refresh", "stored-refresh-token")
+            .token_binding(&identity)
             .exchange(
                 Method::Post,
                 GRAPHQL,
@@ -958,8 +1058,8 @@ mod tests {
 
         let identity = Config::load(&simple_host()).unwrap().identity();
         let host = simple_host()
-            .setting("token.cookie", "stored.node0")
-            .setting("token.bind", &identity)
+            .token("cookie", "stored.node0")
+            .token_binding(&identity)
             .exchange(Method::Get, &login_url(), &[], auth::SIMPLE_LOGIN_PAGE)
             .exchange(Method::Post, &form_url(), &[], auth::SIMPLE_LOGIN_REJECTED);
         let failure = sources(&Client::connect_ephemeral(&host).unwrap()).unwrap_err();
@@ -1037,6 +1137,7 @@ mod tests {
         sources(&Client::connect(&host).unwrap()).unwrap();
         host.set_setting("password", "changed-password");
         host.with_memory(|memory| memory.access_token = None);
+        host.set_now_ms(1_796_470_100_000);
         sources(&Client::connect(&host).unwrap()).unwrap();
         assert_eq!(host.operations()[2], "mutation RefreshToken");
     }
@@ -1072,11 +1173,11 @@ mod tests {
             .graphql(&["query SourcesAll"], fixtures::SOURCES);
         sources(&Client::connect_ephemeral(&host).unwrap()).unwrap();
         assert!(host.secret_writes().is_empty());
-        assert!(host.stored("token.refresh").is_none());
+        assert!(host.stored_token("refresh").is_none());
     }
 
     #[test]
-    fn a_native_image_fetch_gets_a_freshly_minted_token() {
+    fn native_images_reuse_access_until_the_host_clock_deadline() {
         let host = ui_host()
             .exchange(Method::Post, GRAPHQL, &["mutation Login"], auth::UI_LOGIN)
             .exchange(
@@ -1094,6 +1195,17 @@ mod tests {
         );
         assert!(headers[0].1.starts_with("Bearer "));
         let again = client.session().image_headers().unwrap();
+        assert_eq!(host.operations(), ["mutation Login"]);
+        host.with_memory(|memory| *memory = SessionMemory::default());
+        let sandbox = Client::connect(&host).unwrap();
+        assert_eq!(sandbox.session().image_headers().unwrap(), again);
+        assert_eq!(
+            host.operations(),
+            ["mutation Login"],
+            "another sandbox reuses the envelope"
+        );
+        host.set_now_ms(1_796_470_100_000);
+        sandbox.session().image_headers().unwrap();
         assert_eq!(
             host.operations(),
             ["mutation Login", "mutation RefreshToken"]
@@ -1162,7 +1274,7 @@ mod tests {
             cookie_of(&requests[2]),
             Some(format!("JSESSIONID={COOKIE}").as_str())
         );
-        assert_eq!(host.stored("token.cookie").as_deref(), Some(COOKIE));
+        assert_eq!(host.stored_token("cookie").as_deref(), Some(COOKIE));
     }
 
     #[test]
@@ -1279,8 +1391,8 @@ mod tests {
     fn a_rejected_stored_cookie_is_not_read_back_from_storage() {
         let identity = Config::load(&simple_host()).unwrap().identity();
         let host = with_login_flow(simple_host())
-            .setting("token.cookie", "stale.node0")
-            .setting("token.bind", &identity)
+            .token("cookie", "stale.node0")
+            .token_binding(&identity)
             .exchange(
                 Method::Post,
                 GRAPHQL,
@@ -1323,13 +1435,13 @@ mod tests {
             ]
         );
         assert_eq!(
-            host.stored("token.cookie").as_deref(),
+            host.stored_token("cookie").as_deref(),
             Some("rotated.node0")
         );
     }
 
     #[test]
-    fn a_native_image_fetch_checks_the_session_first() {
+    fn native_images_reuse_a_newly_checked_session() {
         let host = with_login_flow(simple_host()).exchange(
             Method::Post,
             GRAPHQL,
@@ -1342,7 +1454,10 @@ mod tests {
             headers,
             [("Cookie".to_owned(), format!("JSESSIONID={COOKIE}"))]
         );
-        assert_eq!(host.operations(), ["query AuthCheck"]);
+        assert!(
+            host.operations().is_empty(),
+            "login itself checked the session"
+        );
     }
 
     #[test]
@@ -1361,7 +1476,8 @@ mod tests {
                 auth::SIMPLE_AUTHORIZED,
             );
         let client = Client::connect(&host).unwrap();
-        // The first sign-in happens for the probe, the lapse for the second sign-in.
+        client.session().image_headers().unwrap();
+        host.set_now_ms(1_796_460_301_000);
         let headers = client.session().image_headers().unwrap();
         assert!(headers[0].1.starts_with("JSESSIONID="));
         let logins = host

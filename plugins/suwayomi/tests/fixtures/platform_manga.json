@@ -1,0 +1,26 @@
+{
+  "data": {
+    "manga": {
+      "id": 1,
+      "sourceId": "0",
+      "url": "Alpha Series",
+      "title": "Alpha Series",
+      "status": "UNKNOWN",
+      "inLibrary": true,
+      "inLibraryAt": "1796524126",
+      "categories": {
+        "totalCount": 1,
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "0"
+        },
+        "nodes": [
+          {
+            "id": 2,
+            "name": "Ito unrelated fixture"
+          }
+        ]
+      }
+    }
+  }
+}

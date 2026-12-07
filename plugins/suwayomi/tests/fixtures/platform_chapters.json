@@ -1,0 +1,46 @@
+{
+  "data": {
+    "chapters": {
+      "totalCount": 3,
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": "3"
+      },
+      "nodes": [
+        {
+          "id": 1,
+          "mangaId": 1,
+          "chapterNumber": 1.0,
+          "isRead": true,
+          "isBookmarked": true,
+          "isDownloaded": false,
+          "lastPageRead": 1,
+          "pageCount": 5,
+          "lastReadAt": "1796523888"
+        },
+        {
+          "id": 2,
+          "mangaId": 1,
+          "chapterNumber": 2.0,
+          "isRead": false,
+          "isBookmarked": false,
+          "isDownloaded": false,
+          "lastPageRead": 0,
+          "pageCount": -1,
+          "lastReadAt": "0"
+        },
+        {
+          "id": 3,
+          "mangaId": 1,
+          "chapterNumber": 3.0,
+          "isRead": false,
+          "isBookmarked": false,
+          "isDownloaded": false,
+          "lastPageRead": 0,
+          "pageCount": -1,
+          "lastReadAt": "0"
+        }
+      ]
+    }
+  }
+}

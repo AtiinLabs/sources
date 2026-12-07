@@ -1,6 +1,6 @@
 [package]
 name = "suwayomi"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "Ito plugin that reads a self-hosted Suwayomi server."
 license = "MIT"
@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-ito-rs = { git = "https://github.com/AtiinLabs/ito-rs", rev = "f4d30ecc58da4d47cabf8ebef64ee18ed2c87284" }
+ito-rs = { git = "https://github.com/AtiinLabs/ito-rs", rev = "eabd1ddcc70760ff7ed10dbac137450509d6f661" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
 base64 = "0.22.1"

@@ -75,8 +75,8 @@ dependencies = [
 
 [[package]]
 name = "ito-rs"
-version = "0.13.0"
-source = "git+https://github.com/AtiinLabs/ito-rs?rev=f4d30ecc58da4d47cabf8ebef64ee18ed2c87284#f4d30ecc58da4d47cabf8ebef64ee18ed2c87284"
+version = "0.14.0"
+source = "git+https://github.com/AtiinLabs/ito-rs?rev=eabd1ddcc70760ff7ed10dbac137450509d6f661#eabd1ddcc70760ff7ed10dbac137450509d6f661"
 dependencies = [
  "postcard",
  "serde",
@@ -239,7 +239,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "suwayomi"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64",
  "ito-rs",

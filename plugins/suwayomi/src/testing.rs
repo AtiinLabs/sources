@@ -167,6 +167,7 @@ pub struct FakeHost {
     requests: RefCell<Vec<HttpRequest>>,
     languages: RefCell<Vec<String>>,
     memory: RefCell<SessionMemory>,
+    now_ms: Cell<i64>,
 }
 
 impl FakeHost {
@@ -180,7 +181,12 @@ impl FakeHost {
             requests: RefCell::default(),
             languages: RefCell::new(vec!["en".to_owned()]),
             memory: RefCell::default(),
+            now_ms: Cell::new(1_796_460_000_000),
         }
+    }
+
+    pub fn set_now_ms(&self, now_ms: i64) {
+        self.now_ms.set(now_ms);
     }
 
     /// A server URL and no sign-in.
@@ -216,6 +222,36 @@ impl FakeHost {
     /// Keys the plugin stored with `set_secret`, in order.
     pub fn secret_writes(&self) -> Vec<String> {
         self.secret_writes.borrow().clone()
+    }
+
+    /// Seeds the atomic secret envelope in tests.
+    pub fn token(self, key: &str, value: &str) -> Self {
+        let mut envelope = self.stored("token.session.v1")
+            .map(|raw| serde_json::from_str::<serde_json::Value>(&raw).expect("test envelope"))
+            .unwrap_or_else(|| serde_json::json!({
+                "identity": crate::settings::Config::load(&self).expect("configured test").identity(),
+                "refresh": null, "access": null, "cookie": null, "valid_until_ms": 0
+            }));
+        envelope[key] = serde_json::json!(value);
+        self.set_setting("token.session.v1", &envelope.to_string());
+        self
+    }
+
+    pub fn token_binding(self, identity: &str) -> Self {
+        self.token("identity", identity)
+    }
+
+    pub fn stored_token(&self, key: &str) -> Option<String> {
+        self.stored("token.session.v1").and_then(|raw| {
+            serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get(key)
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                })
+        })
     }
 
     /// Keys the plugin removed with `remove_secret`, in order.
@@ -374,6 +410,10 @@ pub fn assert_not_in_urls(host: &FakeHost, secrets: &[&str]) {
 }
 
 impl Host for FakeHost {
+    fn now_ms(&self) -> i64 {
+        self.now_ms.get()
+    }
+
     fn get_setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self.settings.borrow().get(key).cloned())
     }

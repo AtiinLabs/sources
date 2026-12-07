@@ -256,8 +256,8 @@ pub fn page_list<H: Host>(host: &H, manga: &Manga, chapter: &Chapter) -> Result<
 
 /// Marks a chapter read on the server, unless it already is.
 ///
-/// This is the only write the plugin makes for Ito's reading. It only ever sets a chapter
-/// read, never unread, and never touches the page the user was on or the server's trackers.
+/// Completion only ever sets a chapter read. Other desired states use the separate sync path.
+/// It never marks unread, changes the last page, or invokes server trackers.
 ///
 /// # Errors
 /// [`Failure::InvalidLink`], [`Failure::ChapterNotFound`] or [`Failure::TitleNotFound`] for
@@ -290,7 +290,7 @@ pub fn image_origins<H: Host>(host: &H) -> Result<Vec<String>> {
     Ok(vec![Config::load(host)?.server.origin()])
 }
 
-/// A native request for an image locator, with credentials checked just now.
+/// A native image request with credentials reused within their host-clock validity window.
 ///
 /// The locator is validated before any credential is attached, so the request can only go to
 /// Suwayomi's own image endpoints.

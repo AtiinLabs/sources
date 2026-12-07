@@ -1,9 +1,9 @@
 //! GraphQL over HTTP: building requests, reading responses, and the retry rules.
 //!
 //! Every GraphQL error is HTTP 200 with an `errors` array, so a response is read in two steps:
-//! errors first (they decide the failure), then the data. Authorization is [`crate::auth`]'s:
-//! a request that comes back unauthorized signs in again and is sent once more, and a query
-//! the host could not deliver, or that failed with a 5xx, is sent once more.
+//! errors first (they decide the failure), then the data. Reader queries may reauthenticate
+//! or retry one transient failure. Platform mutations use `run_once`: invalidate a rejected
+//! credential for the next invocation, but never replay a dispatched mutation.
 
 use std::fmt;
 
@@ -246,6 +246,23 @@ impl<'h, H: Host> Client<'h, H> {
     /// See [`anonymous`].
     pub fn run_anonymous<T: DeserializeOwned>(&self, operation: &Operation) -> Result<T> {
         anonymous(self.host, &self.base(), operation)
+    }
+
+    /// Sends a platform mutation once; partial resolver work must never be replayed.
+    pub fn run_once<T: DeserializeOwned>(&self, operation: &Operation) -> Result<T> {
+        let request = graphql_request(&self.base(), &operation.body(), self.session().headers()?)?;
+        let response = self.host.send(&request)?;
+        let value = match decode_single(&response) {
+            Err(Failure::Unauthorized) => {
+                // Invalidate the stale credential for the next invocation, but do not
+                // replay a mutation that might already have run.
+                self.session().reject();
+                return Err(Failure::Unauthorized);
+            }
+            result => result?,
+        };
+        self.session().adopt(&response);
+        Ok(value)
     }
 
     fn exchange<T>(

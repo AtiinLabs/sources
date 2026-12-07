@@ -1,8 +1,8 @@
 {
     "id": "com.atiinlabs.suwayomi",
     "name": "Suwayomi",
-    "version": "1.0.0",
-    "min_app_version": "1.8.0",
+    "version": "1.1.0",
+    "min_app_version": "1.9.0",
     "url": "https://suwayomi.org",
     "sourceUrl": "https://github.com/AtiinLabs/sources",
     "contentRating": 0,
@@ -13,5 +13,6 @@
     ],
     "type": "manga",
     "author": "AtiinLabs",
-    "description": "Read your self-hosted Suwayomi server in Ito. Finishing a chapter marks it read on the server, which may sync that progress to trackers linked there."
+    "description": "Read and manage your self-hosted Suwayomi server in Ito.",
+    "features": ["sync_push", "sync_pull", "actions", "pages", "user_origin", "action_inputs", "action_host_steps", "sync_categories_scoped"]
 }

@@ -1,20 +1,12 @@
-//! Suwayomi for Ito: read a self-hosted [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server)
-//! in the app.
+//! Read and manage a self-hosted [Suwayomi server](https://suwayomi.org) in Ito.
 //!
-//! The plugin talks GraphQL to the server, and plain HTTP only for images and the HTML login
-//! form of the `simple_login` mode. The user enters the server address and, when the server
-//! asks for one, a sign-in mode with a username and password in the plugin's settings; every
-//! call reads them afresh from the host. The modules, from the outside in:
+//! Reader operations live in `service`, `search`, `home` and `catalog`, with source filters
+//! in `filters`. Platform operations use `api19` for checked ownership and acknowledgments:
+//! `sync` handles desired states, `actions` executes explicit operations, and `management`,
+//! `preferences`, `trackers` and `backups` provide native server-management flows.
 //!
-//! - [`service`]: one function per `MangaProvider` method.
-//! - [`search`], [`home`], [`catalog`]: the search form and the three places to search, the
-//!   home screen, and the sources and languages the settings offer.
-//! - [`filters`]: a source's filters as controls, and the values back as the server's changes.
-//! - [`gql`], [`auth`]: GraphQL over HTTP with its retry rules, and the four sign-in modes.
-//! - [`queries`], [`dto`], [`mapping`]: the documents, the JSON they return, and Ito's models.
-//! - [`keys`], [`settings`], [`error`]: identifiers and image locators, the settings, and the
-//!   sentences shown to the user.
-//! - [`host`]: the one seam to the Ito runtime, which lets the tests run without it.
+//! `gql` and `auth` share all four authentication modes through the `host` seam. Settings
+//! are read on every invocation; diagnostic settings actions never persist credentials.
 
 use ito_rs::Result;
 use ito_rs::controls::{
@@ -28,7 +20,10 @@ use ito_rs::models::{
 };
 use ito_rs::provider::MangaProvider;
 
+mod actions;
+mod api19;
 mod auth;
+mod backups;
 mod catalog;
 mod dto;
 mod error;
@@ -37,14 +32,27 @@ mod gql;
 mod home;
 mod host;
 mod keys;
+mod management;
 mod mapping;
+mod preferences;
 mod queries;
 mod search;
 mod service;
 mod settings;
+mod sync;
+mod trackers;
 
 #[cfg(test)]
 mod testing;
+
+#[cfg(test)]
+mod platform_tests;
+
+#[cfg(test)]
+mod live_tests;
+
+#[cfg(test)]
+mod management_tests;
 
 use host::ItoHost;
 
@@ -53,6 +61,48 @@ use host::ItoHost;
 pub struct Suwayomi;
 
 impl MangaProvider for Suwayomi {
+    const FEATURES: ito_rs::features::Features = ito_rs::features::Features::from_bits_retain(255);
+
+    fn get_site_declaration() -> Result<ito_rs::site::SiteDeclaration> {
+        Ok(api19::site())
+    }
+
+    fn get_sync_info() -> Result<ito_rs::sync::SyncInfo> {
+        Ok(sync::info())
+    }
+
+    fn sync_push(request: ito_rs::sync::SyncPushRequest) -> Result<ito_rs::sync::SyncPushResponse> {
+        Ok(sync::push(&ItoHost, &request)?)
+    }
+
+    fn sync_pull(request: ito_rs::sync::SyncPullRequest) -> Result<ito_rs::sync::SyncPullResponse> {
+        Ok(sync::pull(&ItoHost, &request)?)
+    }
+
+    fn sync_categories() -> Result<Vec<ito_rs::sync::RemoteCategory>> {
+        sync::categories(&gql::Client::connect(&ItoHost)?).map_err(Into::into)
+    }
+
+    fn get_actions(
+        query: ito_rs::actions::ActionsQuery,
+    ) -> Result<Vec<ito_rs::actions::ActionDescriptor>> {
+        Ok(actions::list(&ItoHost, &query.target)?)
+    }
+
+    fn run_action(
+        request: ito_rs::actions::ActionRequest,
+    ) -> Result<ito_rs::actions::ActionResult> {
+        Ok(actions::run(&ItoHost, request)?)
+    }
+
+    fn get_management() -> Result<ito_rs::pages::ManagementIndex> {
+        Ok(management::index())
+    }
+
+    fn get_page(request: ito_rs::pages::PageRequest) -> Result<ito_rs::pages::ManagementPage> {
+        Ok(management::page(&ItoHost, &request)?)
+    }
+
     fn get_home() -> Result<HomeLayout> {
         Ok(home::home(&ItoHost)?)
     }
@@ -210,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn extensions_trackers_and_downloads_are_not_part_of_the_plugin() {
+    fn unsupported_legacy_exports_stay_unsupported() {
         assert!(matches!(
             Suwayomi::get_chapter_editions(test_manga(), None, 10),
             Err(ito_rs::Error::Unsupported)
