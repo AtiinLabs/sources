@@ -8,6 +8,7 @@ use ito_rs::models::{
     ContentKind, HomeComponent, HomeComponentValue, HomeLayout, Listing, Page, PluginImageRequest,
 };
 
+use crate::account;
 use crate::api::{self, Client, SeriesQuery};
 use crate::dto::{BookDto, Paged, SeriesDto};
 use crate::error::{self, Failure};
@@ -256,14 +257,34 @@ pub fn run_settings_action(host: &impl Host, action_id: &str) -> Result<String> 
     }
 }
 
-/// The settings screen's "Test connection": one read-only request with the settings the host
-/// supplies, which may include an unsaved key. Failures keep their categories and sentences.
+/// The settings screen's "Test connection": read-only requests with the settings the host
+/// supplies, which may include an unsaved key. It names the account and whether it is an
+/// administrator, which is what decides if Komga's server jobs and collection changes will be
+/// allowed. Failures keep their categories and sentences.
 pub fn test_connection(host: &impl Host) -> Result<String> {
-    let libraries = Client::connect(host)?.libraries()?;
-    Ok(match libraries.len() {
-        0 => "Connected to Komga. No libraries are shared with this account.".to_owned(),
-        1 => "Connected to Komga. 1 library is available.".to_owned(),
-        count => format!("Connected to Komga. {count} libraries are available."),
+    let client = Client::connect(host)?;
+    let account = client.account()?;
+    let libraries = match client.libraries()?.len() {
+        0 => "No libraries are shared with this account.".to_owned(),
+        1 => "1 library is available.".to_owned(),
+        count => format!("{count} libraries are available."),
+    };
+    Ok(match account {
+        // A server without the v2 account API can't say who is signed in.
+        None => format!("Connected to Komga. {libraries}"),
+        Some(user) => {
+            let who = match user.email.trim() {
+                "" => String::new(),
+                email => format!(" as {email}"),
+            };
+            let role = match account::Access::of(&user) {
+                account::Access::Administrator => "This account is an administrator.",
+                _ => {
+                    "This account is not an administrator, so server jobs and collection changes are unavailable."
+                }
+            };
+            format!("Connected to Komga{who}. {role} {libraries}")
+        }
     })
 }
 
@@ -1214,29 +1235,34 @@ mod tests {
                 "Connected to Komga. 2 libraries are available.",
             ),
         ] {
-            let host = FakeHost::configured().respond(
-                Method::Get,
-                &format!("{BASE}{LIBRARIES}"),
-                200,
-                body,
-            );
+            // A server without the v2 account API, so the check can only count libraries.
+            let host = FakeHost::configured()
+                .respond(Method::Get, &format!("{BASE}/api/v2/users/me"), 404, "")
+                .respond(Method::Get, &format!("{BASE}{LIBRARIES}"), 200, body);
             assert_eq!(test_connection(&host).unwrap(), expected);
             let requests = host.requests();
-            assert_eq!(requests.len(), 1);
-            assert_eq!(requests[0].method, Method::Get);
-            assert!(requests[0].body.is_none());
+            assert_eq!(requests.len(), 2);
+            assert!(
+                requests
+                    .iter()
+                    .all(|request| request.method == Method::Get && request.body.is_none())
+            );
         }
     }
 
     #[test]
     fn test_connection_keeps_the_category_the_settings_screen_acts_on() {
-        let rejected =
-            FakeHost::configured().respond(Method::Get, &format!("{BASE}{LIBRARIES}"), 401, "");
+        let rejected = FakeHost::configured().respond(
+            Method::Get,
+            &format!("{BASE}/api/v2/users/me"),
+            401,
+            "",
+        );
         assert!(matches!(
             test_connection(&rejected),
             Err(ito_rs::Error::Unauthorized(message)) if message == "Komga rejected the API key (HTTP 401)."
         ));
-        let down = FakeHost::configured().fail(Method::Get, &format!("{BASE}{LIBRARIES}"));
+        let down = FakeHost::configured().fail(Method::Get, &format!("{BASE}/api/v2/users/me"));
         assert!(matches!(test_connection(&down), Err(ito_rs::Error::Net(_))));
 
         let unconfigured = FakeHost::new();
@@ -1249,8 +1275,9 @@ mod tests {
 
     #[test]
     fn only_the_declared_settings_action_runs() {
-        let host =
-            FakeHost::configured().respond(Method::Get, &format!("{BASE}{LIBRARIES}"), 200, "[]");
+        let host = FakeHost::configured()
+            .respond(Method::Get, &format!("{BASE}/api/v2/users/me"), 404, "")
+            .respond(Method::Get, &format!("{BASE}{LIBRARIES}"), 200, "[]");
         for id in ["", "Test_Connection", "test_connection ", "delete"] {
             assert!(matches!(
                 run_settings_action(&host, id),
@@ -1259,6 +1286,6 @@ mod tests {
         }
         assert!(host.requests().is_empty());
         assert!(run_settings_action(&host, TEST_CONNECTION).is_ok());
-        assert_eq!(host.requests().len(), 1);
+        assert_eq!(host.requests().len(), 2);
     }
 }

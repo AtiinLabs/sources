@@ -12,6 +12,9 @@ use ito_rs::Error;
 
 use crate::settings::Auth;
 
+/// What a 403 means on an endpoint only administrators may call.
+pub const ADMIN_REQUIRED: &str = "Komga denied this (HTTP 403). It needs an administrator account.";
+
 pub const NOT_CONFIGURED: &str =
     "Add your Komga server URL and API key in the Komga plugin settings.";
 pub const MISSING_CREDENTIALS: &str =
@@ -127,6 +130,25 @@ pub fn check_acknowledged(status: i32, expected: i32, auth: &Auth) -> Result<()>
             "Komga returned an unexpected response (HTTP {status})."
         )))
     }
+}
+
+/// The failure for an endpoint that only administrators may call.
+pub fn admin_required() -> Failure {
+    Failure::Rejected(ADMIN_REQUIRED.to_owned())
+}
+
+/// Like [`check_acknowledged`] for an administrator-only endpoint, where a 403 says the account
+/// lacks the role rather than that library access is missing.
+pub fn check_admin_acknowledged(status: i32, expected: i32, auth: &Auth) -> Result<()> {
+    if status == 403 {
+        return Err(admin_required());
+    }
+    check_acknowledged(status, expected, auth)
+}
+
+/// A write whose effect Komga's own state does not show afterwards: its outcome is unknown.
+pub fn unconfirmed_change() -> Failure {
+    other("Komga did not confirm the change. Its outcome is unknown; refresh before trying again.")
 }
 
 /// `Ok` for a 2xx status, otherwise the sentence for that failure.

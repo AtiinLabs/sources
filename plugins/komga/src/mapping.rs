@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 use ito_rs::models::manga::{Chapter, ContentRating, Manga, Status, Viewer};
 use ito_rs::models::{ContentKind, Page, PageContent};
+use ito_rs::sync::RemoteStatus;
 
 use crate::dto::{BookDto, MediaDto, SeriesDto};
 use crate::time;
@@ -30,15 +31,19 @@ fn series_web_url(base: &str, series_id: &str) -> String {
     format!("{base}/series/{series_id}")
 }
 
+/// The title Ito shows for a series: its metadata title, else Komga's own name, else its id.
+pub fn series_title(series: &SeriesDto) -> &str {
+    non_blank(&series.metadata.title)
+        .or_else(|| non_blank(&series.name))
+        .unwrap_or(&series.id)
+}
+
 /// A series as Ito's title, with details and without chapters.
 pub fn series_to_manga(series: &SeriesDto, base: &str) -> Manga {
     let metadata = &series.metadata;
     Manga {
         key: series.id.clone(),
-        title: non_blank(&metadata.title)
-            .or_else(|| non_blank(&series.name))
-            .unwrap_or(&series.id)
-            .to_owned(),
+        title: series_title(series).to_owned(),
         authors: authors(series),
         artist: None,
         description: non_blank(&metadata.summary)
@@ -120,6 +125,17 @@ pub fn status_for(status: &str) -> Status {
         "ABANDONED" => Status::Cancelled,
         "HIATUS" => Status::Hiatus,
         _ => Status::Unknown,
+    }
+}
+
+/// A series' publication status as the sync wire reports it.
+pub fn remote_status_for(status: &str) -> RemoteStatus {
+    match status.trim().to_ascii_uppercase().as_str() {
+        "ONGOING" => RemoteStatus::Ongoing,
+        "ENDED" => RemoteStatus::Completed,
+        "ABANDONED" => RemoteStatus::Cancelled,
+        "HIATUS" => RemoteStatus::Hiatus,
+        _ => RemoteStatus::Unknown,
     }
 }
 

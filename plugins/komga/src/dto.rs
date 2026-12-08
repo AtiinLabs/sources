@@ -73,6 +73,10 @@ pub struct SeriesDto {
     pub books_read_count: i64,
     #[serde(default, deserialize_with = "or_default")]
     pub books_in_progress_count: i64,
+    #[serde(default, deserialize_with = "or_default")]
+    pub books_count: i64,
+    #[serde(default, deserialize_with = "or_default")]
+    pub books_unread_count: i64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -199,6 +203,110 @@ pub struct WebPubManifestDto {
 #[derive(Debug, Deserialize)]
 pub struct WebPubLinkDto {
     pub href: String,
+}
+
+/// The signed-in account (`GET /api/v2/users/me`).
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserDto {
+    #[serde(default, deserialize_with = "or_default")]
+    pub email: String,
+    /// Komga's role names, such as `ADMIN`, `USER` and `FILE_DOWNLOAD`.
+    #[serde(default, deserialize_with = "or_default")]
+    pub roles: Vec<String>,
+    #[serde(default, deserialize_with = "or_default")]
+    pub shared_all_libraries: bool,
+    #[serde(default, deserialize_with = "or_default")]
+    pub shared_libraries_ids: Vec<String>,
+}
+
+/// One of the account's API keys. Komga's list also carries each key's secret value; it is
+/// deliberately not declared here, so it can never be read, shown or logged.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKeyDto {
+    pub id: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub comment: String,
+    /// `YYYY-MM-DDTHH:MM:SSZ`.
+    #[serde(default, deserialize_with = "or_default")]
+    pub created_date: String,
+}
+
+/// A collection of series, shared by every user of the server.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionDto {
+    pub id: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub name: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub ordered: bool,
+    /// The members this account can see, in collection order.
+    #[serde(default, deserialize_with = "or_default")]
+    pub series_ids: Vec<String>,
+    /// Set when the account cannot see every member, so `series_ids` is only part of the
+    /// collection.
+    #[serde(default, deserialize_with = "or_default")]
+    pub filtered: bool,
+}
+
+/// A read list: an ordered list of books, possibly from several series.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadListDto {
+    pub id: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub name: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub book_ids: Vec<String>,
+    #[serde(default, deserialize_with = "or_default")]
+    pub filtered: bool,
+}
+
+/// The parts of `GET /actuator/info` the Server page shows.
+#[derive(Debug, Default, Deserialize)]
+pub struct ServerInfoDto {
+    #[serde(default, deserialize_with = "or_default")]
+    pub build: ServerBuildDto,
+    #[serde(default, deserialize_with = "or_default")]
+    pub git: ServerGitDto,
+    #[serde(default, deserialize_with = "or_default")]
+    pub java: ServerJavaDto,
+    #[serde(default, deserialize_with = "or_default")]
+    pub os: ServerOsDto,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ServerBuildDto {
+    #[serde(default, deserialize_with = "or_default")]
+    pub version: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ServerGitDto {
+    #[serde(default, deserialize_with = "or_default")]
+    pub commit: ServerCommitDto,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ServerCommitDto {
+    #[serde(default, deserialize_with = "or_default")]
+    pub id: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ServerJavaDto {
+    #[serde(default, deserialize_with = "or_default")]
+    pub version: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ServerOsDto {
+    #[serde(default, deserialize_with = "or_default")]
+    pub name: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub arch: String,
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 //! Komga for Ito: read a self-hosted [Komga](https://komga.org) server's libraries in the app,
-//! keep reading progress in step with it, and scan its libraries.
+//! keep reading progress and categories in step with it, and manage the server from Ito.
 //!
 //! The plugin has no configuration of its own. The user enters the server URL and an API key
 //! (or a username and password) in the plugin's settings, and every call reads them afresh
@@ -8,8 +8,10 @@
 //! outside in:
 //!
 //! - [`service`]: one function per reader `MangaProvider` method.
-//! - [`sync`]: read state and page progress, pushed and pulled.
-//! - [`actions`] and [`management`]: the Libraries page and its scan actions.
+//! - [`sync`]: read state, page progress and collections as categories, pushed and pulled.
+//! - [`actions`] and [`management`]: the actions and the Libraries, Collections, Read lists,
+//!   Account and Server pages.
+//! - [`account`]: the signed-in account's role, which gates administrator-only actions.
 //! - [`api`]: Komga's REST endpoints, authenticated from the settings.
 //! - [`mapping`]: Komga's series and books as Ito's titles, chapters and pages.
 //! - [`dto`]: the JSON Komga sends.
@@ -28,6 +30,7 @@ use ito_rs::models::{
 };
 use ito_rs::provider::MangaProvider;
 
+pub mod account;
 pub mod actions;
 pub mod api;
 pub mod dto;
@@ -50,6 +53,15 @@ mod platform_tests;
 #[cfg(test)]
 mod live_tests;
 
+#[cfg(test)]
+mod action_tests;
+
+#[cfg(test)]
+mod category_tests;
+
+#[cfg(test)]
+mod management_tests;
+
 use host::ItoHost;
 
 /// The settings action that checks the configured server without changing anything.
@@ -62,7 +74,8 @@ impl MangaProvider for Komga {
         .union(Features::SYNC_PULL)
         .union(Features::ACTIONS)
         .union(Features::PAGES)
-        .union(Features::USER_ORIGIN);
+        .union(Features::USER_ORIGIN)
+        .union(Features::SYNC_CATEGORIES_SCOPED);
 
     fn get_site_declaration() -> Result<ito_rs::site::SiteDeclaration> {
         Ok(settings::site())
@@ -80,10 +93,14 @@ impl MangaProvider for Komga {
         Ok(sync::pull(&ItoHost, &request)?)
     }
 
+    fn sync_categories() -> Result<Vec<ito_rs::sync::RemoteCategory>> {
+        Ok(sync::categories(&api::Client::connect(&ItoHost)?)?)
+    }
+
     fn get_actions(
         query: ito_rs::actions::ActionsQuery,
     ) -> Result<Vec<ito_rs::actions::ActionDescriptor>> {
-        Ok(actions::list(&query.target))
+        Ok(actions::list(&ItoHost, &query.target)?)
     }
 
     fn run_action(
@@ -212,7 +229,14 @@ mod tests {
         assert_eq!(declared, exported);
         assert_eq!(
             exported,
-            ["sync_push", "sync_pull", "actions", "pages", "user_origin"]
+            [
+                "sync_push",
+                "sync_pull",
+                "actions",
+                "pages",
+                "user_origin",
+                "sync_categories_scoped"
+            ]
         );
         // The platform APIs need Ito 1.9, and the manifest is the plugin's own version.
         assert_eq!(manifest["min_app_version"], "1.9.0");
@@ -225,11 +249,9 @@ mod tests {
         Komga::get_site_declaration().unwrap().validate().unwrap();
         Komga::get_sync_info().unwrap().validate().unwrap();
         Komga::get_management().unwrap().validate().unwrap();
-        // Komga has no categories, so the optional category export stays unsupported.
-        assert!(matches!(
-            Komga::sync_categories(),
-            Err(ito_rs::Error::Unsupported)
-        ));
+        // Komga has no library topic or bookmarks; the category topic maps onto collections.
+        let info = Komga::get_sync_info().unwrap();
+        assert_eq!(info.categories, ito_rs::sync::CategoryModel::Remote);
     }
 
     #[test]
