@@ -410,6 +410,45 @@ fn a_batch_runs_in_order_and_stops_at_the_first_failure() {
 }
 
 #[test]
+fn events_after_a_failure_carry_its_category_so_the_host_retries_or_pauses_as_it_would_for_it() {
+    for (status, category) in [
+        (503, ErrorCategoryWire::Server),
+        (401, ErrorCategoryWire::Unauthorized),
+        (404, ErrorCategoryWire::NotFound),
+    ] {
+        let host = server().respond(Method::Get, &book_url(UNREAD), status, "private-content");
+        let results = push(
+            &host,
+            vec![
+                read(UNREAD, true, ReadOrigin::Manual),
+                page(IN_PROGRESS, 3, None),
+                read(COMPLETED, false, ReadOrigin::Manual),
+            ],
+        );
+        assert_eq!(results.len(), 3, "{status}");
+        for skipped in &results[1..] {
+            assert_eq!(skipped.outcome, EventOutcome::Error, "{status}");
+            assert_eq!(skipped.category, Some(category.clone()), "{status}");
+            assert_eq!(skipped.code.as_deref(), Some("previous.not_applied"));
+        }
+        assert_eq!(host.requests().len(), 1, "{status}");
+    }
+
+    // A server that cannot be reached is retryable, and so is everything it blocked.
+    let host = server().fail(Method::Get, &book_url(UNREAD));
+    let results = push(
+        &host,
+        vec![
+            read(UNREAD, true, ReadOrigin::Manual),
+            page(IN_PROGRESS, 3, None),
+        ],
+    );
+    assert_eq!(results[0].category, Some(ErrorCategoryWire::Network));
+    assert_eq!(results[1].category, Some(ErrorCategoryWire::Network));
+    assert_eq!(results[1].code.as_deref(), Some("previous.not_applied"));
+}
+
+#[test]
 fn keys_that_could_widen_the_target_are_refused_before_any_request() {
     for key in ["../series", "a/b", "a?x=1", "", "a b"] {
         let host = server();

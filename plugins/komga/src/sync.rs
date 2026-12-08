@@ -99,9 +99,11 @@ fn remote_categories(collections: &[CollectionDto]) -> Result<Vec<RemoteCategory
 
 /// Applies the events in order and reports each one.
 ///
-/// After the first failure the rest are reported as not attempted: a write whose outcome is
-/// unknown must not be followed by one that depends on its order, and a later replay settles
-/// them all.
+/// After the first failure the rest are reported as not attempted, with the blocking failure's
+/// category and the code `previous.not_applied`: a write whose outcome is unknown must not be
+/// followed by one that depends on its order, and a later replay settles them all. Carrying the
+/// category keeps the host from treating a skipped event as a failure of its own kind (a
+/// retryable network error must not turn into a pause).
 pub fn push(host: &impl Host, request: &SyncPushRequest) -> Result<SyncPushResponse> {
     if request.v != 1
         || request.entry.kind != MediaKindWire::Manga
@@ -111,14 +113,11 @@ pub fn push(host: &impl Host, request: &SyncPushRequest) -> Result<SyncPushRespo
     }
     let client = Client::connect(host)?;
     let mut results = Vec::with_capacity(request.events.len());
-    let mut blocked = false;
+    // The category of the first failure, once there is one.
+    let mut blocked: Option<ErrorCategoryWire> = None;
     for envelope in &request.events {
-        let result = if blocked {
-            failed(
-                envelope.id,
-                ErrorCategoryWire::Other,
-                "previous.not_applied",
-            )
+        let result = if let Some(category) = &blocked {
+            failed(envelope.id, category.clone(), "previous.not_applied")
         } else {
             match apply(&client, &request.entry, &envelope.event) {
                 Ok(outcome) => SyncEventResult {
@@ -128,8 +127,8 @@ pub fn push(host: &impl Host, request: &SyncPushRequest) -> Result<SyncPushRespo
                     code: None,
                 },
                 Err(failure) => {
-                    blocked = true;
                     let (category, code) = classify(failure);
+                    blocked = Some(category.clone());
                     failed(envelope.id, category, code)
                 }
             }
@@ -373,8 +372,13 @@ fn change_categories(
             continue;
         };
         client.set_collection_series(&fresh.id, &members)?;
-        let after = client.collection(&fresh.id)?;
-        if after.filtered || !same_members(&after.series_ids, &members) {
+        // Komga acknowledged the write, so whatever stops the read that checks it (a dropped
+        // connection, a 5xx, an unreadable body) leaves the outcome unknown, not the request
+        // failed: the host must not be told Komga is unreachable or the write was not made.
+        let confirmed = client
+            .collection(&fresh.id)
+            .is_ok_and(|after| !after.filtered && same_members(&after.series_ids, &members));
+        if !confirmed {
             return Err(error::unconfirmed_change());
         }
         changed = true;

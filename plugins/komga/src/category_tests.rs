@@ -698,6 +698,74 @@ fn a_204_alone_is_not_an_acknowledgment_when_komga_does_not_show_the_change() {
 }
 
 #[test]
+fn a_read_back_that_fails_after_an_acknowledged_write_is_an_unconfirmed_change() {
+    // Komga answered 204, so the write may well have applied. Whatever stops the read that
+    // checks it must not be reported as the server being unreachable, rejecting or broken.
+    let before = favorites().to_string();
+    let after = collection(FAVORITES, "Favorites", &[ALPHA, GAMMA, BETA], false).to_string();
+    let read_backs: [(i32, &str); 5] = [
+        (500, "private-content"),
+        (401, "private-content"),
+        (404, "private-content"),
+        (200, "<html>private-content</html>"),
+        (200, "{\"id\":"),
+    ];
+    for (status, body) in read_backs {
+        let host = server(BETA, &[favorites(), weekend()], fixtures::USER_ADMIN)
+            .respond_in_turn(
+                Method::Get,
+                &collection_url(FAVORITES),
+                &[(200, &before), (status, body)],
+            )
+            .respond(Method::Patch, &collection_url(FAVORITES), 204, []);
+        let results = push_events(
+            &host,
+            BETA,
+            vec![
+                changed(&[FAVORITES], Some(&[FAVORITES])),
+                changed(&[], Some(&[FAVORITES])),
+            ],
+        );
+        assert_eq!(results[0].outcome, EventOutcome::Error, "{status}");
+        assert_eq!(
+            results[0].category,
+            Some(ErrorCategoryWire::Other),
+            "{status}"
+        );
+        assert_eq!(results[0].code.as_deref(), Some("remote.not_acknowledged"));
+        // The event behind it carries the same category and is not attempted.
+        assert_eq!(
+            results[1].category,
+            Some(ErrorCategoryWire::Other),
+            "{status}"
+        );
+        assert_eq!(results[1].code.as_deref(), Some("previous.not_applied"));
+        assert_eq!(writes(&host).len(), 1, "{status}");
+    }
+
+    // The connection dropping right after the write is the same unknown outcome, not Network.
+    let host = server(BETA, &[favorites(), weekend()], fixtures::USER_ADMIN)
+        .respond_then_fail(Method::Get, &collection_url(FAVORITES), &[(200, &before)])
+        .respond(Method::Patch, &collection_url(FAVORITES), 204, []);
+    let result = push_one(&host, BETA, changed(&[FAVORITES], Some(&[FAVORITES])));
+    assert_eq!(result.outcome, EventOutcome::Error);
+    assert_eq!(result.category, Some(ErrorCategoryWire::Other));
+    assert_eq!(result.code.as_deref(), Some("remote.not_acknowledged"));
+    assert_eq!(writes(&host).len(), 1);
+
+    // A read-back that works and shows the change is still a success.
+    let host = server(BETA, &[favorites(), weekend()], fixtures::USER_ADMIN)
+        .respond_in_turn(
+            Method::Get,
+            &collection_url(FAVORITES),
+            &[(200, &before), (200, &after)],
+        )
+        .respond(Method::Patch, &collection_url(FAVORITES), 204, []);
+    let result = push_one(&host, BETA, changed(&[FAVORITES], Some(&[FAVORITES])));
+    assert_eq!(result.outcome, EventOutcome::Ok);
+}
+
+#[test]
 fn a_write_komga_rejects_is_reported_without_its_response() {
     for (status, code, category) in [
         (400, "collection.rejected", ErrorCategoryWire::Other),

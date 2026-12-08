@@ -97,6 +97,9 @@ enum Outcome {
     /// The same request answered differently each time, in order; the last answer repeats.
     /// A read, a write and the read that checks it need this.
     Sequence(RefCell<VecDeque<(i32, Vec<u8>)>>),
+    /// Answered in order, once each; every request after that cannot be made at all, as when
+    /// the server goes away right after a write.
+    SequenceThenFail(RefCell<VecDeque<(i32, Vec<u8>)>>),
     /// The host could not make the request at all.
     Fail,
 }
@@ -202,6 +205,17 @@ impl FakeHost {
         self
     }
 
+    /// Answers `method url` with each of `responses` once, in order, then fails the way a dead
+    /// connection does.
+    pub fn respond_then_fail(self, method: Method, url: &str, responses: &[(i32, &str)]) -> Self {
+        let queue = responses
+            .iter()
+            .map(|(status, body)| (*status, body.as_bytes().to_vec()))
+            .collect();
+        self.add_route(method, url, Outcome::SequenceThenFail(RefCell::new(queue)));
+        self
+    }
+
     /// Makes `method url` fail the way a dead connection does.
     pub fn fail(self, method: Method, url: &str) -> Self {
         self.add_route(method, url, Outcome::Fail);
@@ -266,6 +280,14 @@ impl Host for FakeHost {
                     body,
                 })
             }
+            Outcome::SequenceThenFail(queue) => match queue.borrow_mut().pop_front() {
+                Some((status, body)) => Ok(NetResponse {
+                    status,
+                    headers: HashMap::new(),
+                    body,
+                }),
+                None => Err(Error::Net("connection failed".to_owned())),
+            },
             // As the SDK reports a request the host couldn't make.
             Outcome::Fail => Err(Error::Net("connection failed".to_owned())),
         }
