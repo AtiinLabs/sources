@@ -1,0 +1,45 @@
+{
+  "ageRestriction": {
+    "ageRating": -1,
+    "includeUnknowns": true
+  },
+  "apiKey": "REDACTED-NOT-A-REAL-KEY",
+  "authKeys": [
+    {
+      "createdAtUtc": "2026-12-08T17:46:56.9262282",
+      "expiresAtUtc": null,
+      "id": 7,
+      "key": "REDACTED-NOT-A-REAL-KEY",
+      "lastAccessedAtUtc": "2026-12-08T18:01:05.1991716",
+      "name": "opds",
+      "provider": 1
+    },
+    {
+      "createdAtUtc": "2026-12-08T17:46:56.9262308",
+      "expiresAtUtc": null,
+      "id": 8,
+      "key": "REDACTED-NOT-A-REAL-KEY",
+      "lastAccessedAtUtc": null,
+      "name": "image-only",
+      "provider": 1
+    }
+  ],
+  "coverImage": null,
+  "created": "2026-12-08T17:46:56.9261769",
+  "createdUtc": "2026-12-08T17:46:56.9261772",
+  "email": "ro@example.invalid",
+  "id": 4,
+  "identityProvider": 0,
+  "kavitaVersion": "0.9.1.4",
+  "oidcId": null,
+  "primaryColor": null,
+  "refreshToken": null,
+  "roles": [
+    "Pleb",
+    "Login",
+    "Read Only"
+  ],
+  "secondaryColor": null,
+  "token": null,
+  "username": "viewer"
+}

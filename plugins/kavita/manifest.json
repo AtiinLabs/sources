@@ -1,0 +1,18 @@
+{
+    "id": "com.atiinlabs.kavita",
+    "name": "Kavita",
+    "version": "1.0.0",
+    "min_app_version": "1.9.0",
+    "url": "https://www.kavitareader.com",
+    "sourceUrl": "https://github.com/AtiinLabs/sources",
+    "contentRating": 0,
+    "nsfw": 0,
+    "language": "en",
+    "languages": [
+        "en"
+    ],
+    "type": "manga",
+    "author": "AtiinLabs",
+    "description": "Read your self-hosted Kavita library in Ito, keep reading progress, Want to Read and collections in sync, and manage libraries, collections, reading lists and your account.",
+    "features": ["sync_push", "sync_pull", "actions", "pages", "user_origin", "sync_categories_scoped"]
+}

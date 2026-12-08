@@ -1,0 +1,19 @@
+{
+  "ageRestriction": null,
+  "apiKey": "REDACTED-NOT-A-REAL-KEY",
+  "authKeys": null,
+  "coverImage": null,
+  "created": "0001-01-01T00:00:00",
+  "createdUtc": "0001-01-01T00:00:00",
+  "email": null,
+  "id": 0,
+  "identityProvider": 0,
+  "kavitaVersion": "0.9.1.4",
+  "oidcId": null,
+  "primaryColor": null,
+  "refreshToken": "REDACTED-NOT-A-REAL-KEY",
+  "roles": [],
+  "secondaryColor": null,
+  "token": "REDACTED-NOT-A-REAL-KEY",
+  "username": "reader"
+}

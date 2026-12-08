@@ -1,0 +1,132 @@
+{
+  "ageRating": 8,
+  "ageRatingLocked": false,
+  "characterLocked": false,
+  "characters": [],
+  "coloristLocked": false,
+  "colorists": [
+    {
+      "aliases": [],
+      "aniListId": 0,
+      "asin": null,
+      "coverImage": null,
+      "coverImageLocked": false,
+      "description": null,
+      "hardcoverId": null,
+      "id": 3,
+      "malId": 0,
+      "name": "Mina Park",
+      "primaryColor": null,
+      "roles": [],
+      "secondaryColor": null,
+      "webLinks": []
+    }
+  ],
+  "coverArtistLocked": false,
+  "coverArtists": [],
+  "editorLocked": false,
+  "editors": [],
+  "genres": [
+    {
+      "id": 1,
+      "title": "Drama"
+    },
+    {
+      "id": 2,
+      "title": "Mystery"
+    }
+  ],
+  "genresLocked": false,
+  "id": 1,
+  "imprintLocked": false,
+  "imprints": [],
+  "inkerLocked": false,
+  "inkers": [],
+  "language": "ja",
+  "languageLocked": false,
+  "lettererLocked": false,
+  "letterers": [],
+  "locationLocked": false,
+  "locations": [],
+  "maxCount": -100000,
+  "pencillerLocked": false,
+  "pencillers": [
+    {
+      "aliases": [],
+      "aniListId": 0,
+      "asin": null,
+      "coverImage": null,
+      "coverImageLocked": false,
+      "description": null,
+      "hardcoverId": null,
+      "id": 4,
+      "malId": 0,
+      "name": "Aiko Tanaka",
+      "primaryColor": null,
+      "roles": [],
+      "secondaryColor": null,
+      "webLinks": []
+    },
+    {
+      "aliases": [],
+      "aniListId": 0,
+      "asin": null,
+      "coverImage": null,
+      "coverImageLocked": false,
+      "description": null,
+      "hardcoverId": null,
+      "id": 5,
+      "malId": 0,
+      "name": "Ren Ito",
+      "primaryColor": null,
+      "roles": [],
+      "secondaryColor": null,
+      "webLinks": []
+    }
+  ],
+  "publicationStatus": 0,
+  "publicationStatusLocked": false,
+  "publisherLocked": false,
+  "publishers": [],
+  "releaseYear": 2021,
+  "releaseYearLocked": false,
+  "seriesId": 1,
+  "summary": "A detective returns to the harbor town she left behind.",
+  "summaryLocked": false,
+  "tags": [
+    {
+      "id": 1,
+      "title": "Harbor"
+    },
+    {
+      "id": 2,
+      "title": "Noir"
+    }
+  ],
+  "tagsLocked": false,
+  "teamLocked": false,
+  "teams": [],
+  "totalCount": 0,
+  "translatorLocked": false,
+  "translators": [],
+  "webLinks": "",
+  "writerLocked": false,
+  "writers": [
+    {
+      "aliases": [],
+      "aniListId": 0,
+      "asin": null,
+      "coverImage": null,
+      "coverImageLocked": false,
+      "description": null,
+      "hardcoverId": null,
+      "id": 2,
+      "malId": 0,
+      "name": "Aiko Tanaka",
+      "primaryColor": null,
+      "roles": [],
+      "secondaryColor": null,
+      "webLinks": []
+    }
+  ]
+}

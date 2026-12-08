@@ -1,0 +1,29 @@
+[
+  {
+    "createdAtUtc": "2026-12-08T17:39:44.7054504",
+    "expiresAtUtc": null,
+    "id": 5,
+    "key": "REDACTED-NOT-A-REAL-KEY",
+    "lastAccessedAtUtc": "2026-12-08T18:00:47.2358151",
+    "name": "opds",
+    "provider": 1
+  },
+  {
+    "createdAtUtc": "2026-12-08T17:39:44.7054527",
+    "expiresAtUtc": null,
+    "id": 6,
+    "key": "REDACTED-NOT-A-REAL-KEY",
+    "lastAccessedAtUtc": "2026-12-08T17:46:11.426166",
+    "name": "image-only",
+    "provider": 1
+  },
+  {
+    "createdAtUtc": "2026-12-08T17:47:33.7662409",
+    "expiresAtUtc": null,
+    "id": 9,
+    "key": "REDACTED-NOT-A-REAL-KEY",
+    "lastAccessedAtUtc": "2026-12-08T17:47:33.8894779",
+    "name": "ito-test",
+    "provider": 0
+  }
+]

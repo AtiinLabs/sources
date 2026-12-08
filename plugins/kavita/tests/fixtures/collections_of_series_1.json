@@ -1,0 +1,20 @@
+[
+  {
+    "ageRating": 0,
+    "coverImage": null,
+    "coverImageLocked": false,
+    "id": 6,
+    "itemCount": 2,
+    "lastSyncUtc": "0001-01-01T00:00:00",
+    "missingSeriesFromSource": null,
+    "owner": "reader",
+    "primaryColor": null,
+    "promoted": false,
+    "secondaryColor": null,
+    "source": 0,
+    "sourceUrl": null,
+    "summary": "",
+    "title": "Favorites",
+    "totalSourceCount": 0
+  }
+]
