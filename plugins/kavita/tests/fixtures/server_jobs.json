@@ -1,0 +1,93 @@
+[
+  {
+    "createdAtUtc": null,
+    "cron": "*/5 * * * *",
+    "id": "flush-user-active",
+    "lastExecutionUtc": "2026-12-08T18:00:12.7342491Z",
+    "title": "flush-user-active"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 */5 * * *",
+    "id": "check-updates",
+    "lastExecutionUtc": null,
+    "title": "Check Updates"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 0 * * *",
+    "id": "auth-key-expiration",
+    "lastExecutionUtc": null,
+    "title": "auth-key-expiration"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 0 * * *",
+    "id": "cleanup",
+    "lastExecutionUtc": "2026-12-08T17:44:59.2474272Z",
+    "title": "Cleanup"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 0 * * *",
+    "id": "remove-from-want-to-read",
+    "lastExecutionUtc": "2026-12-08T17:44:59.3343285Z",
+    "title": "Want to Read Cleanup"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 0 * * *",
+    "id": "report-stats",
+    "lastExecutionUtc": null,
+    "title": "Report Stats"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 0 * * *",
+    "id": "scan-libraries",
+    "lastExecutionUtc": null,
+    "title": "Scan Libraries"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 0 * * *",
+    "id": "sync-themes",
+    "lastExecutionUtc": null,
+    "title": "sync-themes"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "5 0 * * *",
+    "id": "reading-history-aggregation",
+    "lastExecutionUtc": null,
+    "title": "reading-history-aggregation"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 1 * * *",
+    "id": "ensure-sidenav",
+    "lastExecutionUtc": null,
+    "title": "ensure-sidenav"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 2 * * *",
+    "id": "backup",
+    "lastExecutionUtc": null,
+    "title": "Backup"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 4 * * *",
+    "id": "sync-cbl",
+    "lastExecutionUtc": null,
+    "title": "sync-cbl"
+  },
+  {
+    "createdAtUtc": null,
+    "cron": "0 0 1 * *",
+    "id": "update-yearly-stats",
+    "lastExecutionUtc": null,
+    "title": "Update Yearly Stats"
+  }
+]

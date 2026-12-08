@@ -19,6 +19,7 @@ Then install the plugins you want from the repository.
 | Plugin | Type | Service |
 |---|---|---|
 | [Komga](plugins/komga) | manga | [Komga](https://komga.org), a self-hosted comics and manga server |
+| [Kavita](plugins/kavita) | manga | [Kavita](https://www.kavitareader.com), a self-hosted reading server for manga, comics and books |
 | [Suwayomi](plugins/suwayomi) | manga | [Suwayomi](https://suwayomi.org), a self-hosted manga server with installable source extensions |
 
 ### Komga
@@ -29,7 +30,7 @@ Reads the libraries of your own Komga server.
 2. Open it in Browse and tap the settings button.
 3. Enter your **Server URL** (for example `https://komga.example.com`) and an **API key**. Create the key in Komga under *Account settings → API keys*. If you would rather sign in with an account, leave the API key empty and fill in **Username** and **Password**; an API key wins when both are set.
 
-The API key and password are stored as secrets, and a change in the settings applies to the next request without reinstalling the plugin. Komga 1.4.0 requires Ito 1.9 or later (plugin ABI 3). The plugin needs Komga 1.19 or later (1.20 for API keys) and metadata fixtures were captured from Komga 1.29; the account, collection and server features were checked on Komga 1.30.
+The API key and password are stored as secrets, and a change in the settings applies to the next request without reinstalling the plugin. Komga 1.4.1 requires Ito 1.9 or later (plugin ABI 3). The plugin needs Komga 1.19 or later (1.20 for API keys) and metadata fixtures were captured from Komga 1.29; the account, collection and server features were checked on Komga 1.30.
 
 What it does:
 
@@ -47,6 +48,28 @@ What it does:
 - **Sync**: read state and page progress go both ways, and Ito's categories map onto Komga's collections. Collections are shared by everyone on the server and only administrators can change them, so category sync needs an administrator account. It never touches a collection Ito doesn't manage, never rewrites a collection that hides some of its series from your account, and can't remove the last series of a collection (Komga refuses an empty one). Komga has no library membership or bookmarks, so those aren't synced.
 - **Actions**: mark a series read or unread. Administrators can also scan, deep scan, analyze, refresh the metadata of or empty the trash of a library, analyze or refresh the metadata of a series or book, and clear Komga's task queue (which affects every user). Komga only queues these jobs, so Ito reports them as started, never finished. Accounts that aren't administrators see them disabled.
 - **Manage Server**: Libraries, Collections, Read lists, Account (your user, roles and the comment and date of each API key, never a key's value) and Server (version and task queue, for administrators), plus a link to Komga's web app.
+
+### Kavita
+
+Reads the libraries of your own Kavita server.
+
+1. Install **Kavita** from this repository.
+2. Open it in Browse and tap the settings button.
+3. Enter your **Server URL** (for example `https://kavita.example.com`) and an **API key**. Create the key in Kavita under *User settings → Manage auth keys*. If you would rather sign in with an account, leave the API key empty and fill in **Username** and **Password**; an API key wins when both are set.
+
+The API key and password are stored as secrets, and a change in the settings applies to the next request. Browsing works as soon as the server is set; Ito asks you to approve your server under **Server Access** before sync, Manage Server, actions, covers or pages reach it. Changing the API key, username or password asks again. Kavita 1.0.0 requires Ito 1.9 or later (plugin ABI 3) and was checked with Kavita 0.9.1.
+
+What it does:
+
+- **Home**: On deck, Recently added, Recently updated and Want to read, then All series and one section per library when the server has several.
+- **Browse and search**: every library, your Want to Read list, and a search by series name.
+- **Details**: title, summary, writers and pencillers, genres and tags, publication status and age rating. Kavita keeps the reading direction in your reader settings, so Ito's default applies.
+- **Chapters**: each Kavita chapter is one Ito chapter, newest first. A file that is a whole volume appears as `Volume N`; chapters keep their number and the number of the volume they sit in; specials have no number. Image archives and PDFs use the page reader; EPUBs use the text reader, which keeps paragraphs and images in order.
+- **Covers and pages** use plugin-owned `ito://` locators with no key in them; the key is added only when Ito loads the image.
+- **Sync**: read state and page progress go both ways, Want to Read is your Ito library (adding a title in Ito adds it to Kavita's list and removing it in Ito removes it from that list), and Ito's categories map onto your own Kavita collections. Collections change one series at a time, so Ito never rewrites members it cannot see, and it won't take a collection's last series (Kavita would delete the collection). Page bookmarks aren't synced: Kavita's are per page, Ito's are per chapter.
+- **Actions**: mark a series read or unread (Kavita may update the trackers you linked in Kavita, such as AniList or MyAnimeList), add or remove it from Want to Read, add it to one of your collections or reading lists. Administrators can also scan, refresh the metadata of or analyze a series, scan or refresh a library (optionally forced), scan every library, back up the database, analyze files, clear the cache and clean up. Kavita only queues these jobs, so Ito reports them as started, never finished. Accounts that aren't administrators see them disabled.
+- **Manage Server**: Libraries, Collections, Reading lists, Want to Read, Account (your user, roles and the name and dates of each auth key, never a key's value) and Server (version, statistics and scheduled jobs, for administrators), plus a link to Kavita's web app.
+- **Settings check**: **Test connection** names the signed-in account, says whether it is an administrator and when an API key expires. With a username and password it really signs in, and may remember the account key Kavita answers with; it doesn't change your library or reading data.
 
 ### Suwayomi
 

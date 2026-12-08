@@ -1,0 +1,95 @@
+[
+  {
+    "allowMetadataMatching": false,
+    "allowScrobbling": false,
+    "collapseSeriesRelationships": false,
+    "coverImage": null,
+    "defaultLanguage": "",
+    "enableMetadata": true,
+    "excludePatterns": [],
+    "folderWatching": false,
+    "folders": [
+      "/library/books"
+    ],
+    "id": 2,
+    "includeInDashboard": true,
+    "includeInRecommended": true,
+    "includeInSearch": true,
+    "inheritWebLinksFromFirstChapter": false,
+    "lastScanned": "2026-12-08T17:43:42.1401991",
+    "libraryFileTypes": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "manageCollections": true,
+    "manageReadingLists": true,
+    "metadataProvider": 3,
+    "name": "Books",
+    "removePrefixForSortName": false,
+    "type": 2
+  },
+  {
+    "allowMetadataMatching": false,
+    "allowScrobbling": false,
+    "collapseSeriesRelationships": false,
+    "coverImage": null,
+    "defaultLanguage": "",
+    "enableMetadata": true,
+    "excludePatterns": [],
+    "folderWatching": false,
+    "folders": [
+      "/library/comics"
+    ],
+    "id": 3,
+    "includeInDashboard": true,
+    "includeInRecommended": true,
+    "includeInSearch": true,
+    "inheritWebLinksFromFirstChapter": false,
+    "lastScanned": "2026-12-08T17:45:37.7543238",
+    "libraryFileTypes": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "manageCollections": true,
+    "manageReadingLists": true,
+    "metadataProvider": 4,
+    "name": "Comics",
+    "removePrefixForSortName": false,
+    "type": 1
+  },
+  {
+    "allowMetadataMatching": false,
+    "allowScrobbling": false,
+    "collapseSeriesRelationships": false,
+    "coverImage": null,
+    "defaultLanguage": "",
+    "enableMetadata": true,
+    "excludePatterns": [],
+    "folderWatching": false,
+    "folders": [
+      "/library/manga"
+    ],
+    "id": 1,
+    "includeInDashboard": true,
+    "includeInRecommended": true,
+    "includeInSearch": true,
+    "inheritWebLinksFromFirstChapter": false,
+    "lastScanned": "2026-12-08T17:44:58.4831338",
+    "libraryFileTypes": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "manageCollections": true,
+    "manageReadingLists": true,
+    "metadataProvider": 3,
+    "name": "Manga",
+    "removePrefixForSortName": false,
+    "type": 0
+  }
+]
