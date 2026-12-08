@@ -9,7 +9,10 @@ use ito_rs::net::NetResponse;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::dto::{BookDto, LibraryDto, PageDto, Paged, SeriesDto, WebPubManifestDto};
+use crate::dto::{
+    ApiKeyDto, BookDto, CollectionDto, LibraryDto, PageDto, Paged, ReadListDto, SeriesDto,
+    ServerInfoDto, UserDto, WebPubManifestDto,
+};
 use crate::error::{self, Result};
 use crate::host::{Host, HttpRequest, Method};
 use crate::settings::{Auth, Settings};
@@ -44,6 +47,51 @@ pub enum SeriesQuery<'a> {
     Library(&'a str),
     /// Full-text search, best match first.
     Search(&'a str),
+}
+
+/// A job Komga queues for a whole library. Each needs an administrator account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryJob {
+    /// Looks for new, changed and removed files.
+    Scan,
+    /// Re-reads every file, changed or not.
+    DeepScan,
+    /// Re-analyzes every book's media.
+    Analyze,
+    /// Re-reads every book's and series' metadata from its files.
+    RefreshMetadata,
+    /// Permanently removes the library's books and series that Komga moved to the trash.
+    EmptyTrash,
+}
+
+impl LibraryJob {
+    fn endpoint(self) -> &'static str {
+        match self {
+            LibraryJob::Scan => "scan",
+            LibraryJob::DeepScan => "scan?deep=true",
+            LibraryJob::Analyze => "analyze",
+            LibraryJob::RefreshMetadata => "metadata/refresh",
+            LibraryJob::EmptyTrash => "empty-trash",
+        }
+    }
+}
+
+/// A job Komga queues for one series or book. Each needs an administrator account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemJob {
+    /// Re-analyzes the media.
+    Analyze,
+    /// Re-reads the metadata from the files.
+    RefreshMetadata,
+}
+
+impl ItemJob {
+    fn endpoint(self) -> &'static str {
+        match self {
+            ItemJob::Analyze => "analyze",
+            ItemJob::RefreshMetadata => "metadata/refresh",
+        }
+    }
 }
 
 pub struct Client<'h, H: Host> {
@@ -218,24 +266,185 @@ impl<'h, H: Host> Client<'h, H> {
         )
     }
 
-    /// Asks Komga to scan a library. The 202 only says the scan was queued, not that it ran;
-    /// scanning needs an administrator account.
-    pub fn scan_library(&self, library_id: &str, deep: bool) -> Result<()> {
+    /// One library, which also proves the id names one: Komga answers a queued job for some
+    /// missing targets with the same 202 it gives a real one.
+    pub fn library(&self, library_id: &str) -> Result<LibraryDto> {
         validate_book_key(library_id)?;
-        let query = if deep { "?deep=true" } else { "" };
-        let response = self.execute_response(
+        self.get_json(&format!("/api/v1/libraries/{library_id}"))
+    }
+
+    /// Asks Komga to run a job on a library. The 202 only says the job was queued, not that it
+    /// ran; every library job needs an administrator account.
+    pub fn queue_library_job(&self, library_id: &str, job: LibraryJob) -> Result<()> {
+        validate_book_key(library_id)?;
+        self.queue(format_args!(
+            "/api/v1/libraries/{library_id}/{}",
+            job.endpoint()
+        ))
+    }
+
+    /// Asks Komga to run a job on a series; queued, not finished, and administrators only.
+    pub fn queue_series_job(&self, series_id: &str, job: ItemJob) -> Result<()> {
+        validate_book_key(series_id)?;
+        self.queue(format_args!(
+            "/api/v1/series/{series_id}/{}",
+            job.endpoint()
+        ))
+    }
+
+    /// Asks Komga to run a job on a book; queued, not finished, and administrators only.
+    pub fn queue_book_job(&self, book_id: &str, job: ItemJob) -> Result<()> {
+        validate_book_key(book_id)?;
+        self.queue(format_args!("/api/v1/books/{book_id}/{}", job.endpoint()))
+    }
+
+    fn queue(&self, path: impl std::fmt::Display) -> Result<()> {
+        let response = self.execute_response(Method::Post, path, "application/json", None)?;
+        error::check_admin_acknowledged(response.status, 202, &self.auth)
+    }
+
+    /// Drops every task waiting in Komga's queue, whoever queued it, and says how many there were
+    /// when Komga reports it. Administrators only.
+    pub fn clear_task_queue(&self) -> Result<Option<u64>> {
+        let response =
+            self.execute_response(Method::Delete, "/api/v1/tasks", "application/json", None)?;
+        error::check_admin_acknowledged(response.status, 200, &self.auth)?;
+        Ok(String::from_utf8_lossy(&response.body).trim().parse().ok())
+    }
+
+    /// Marks every book of a series read for the signed-in user. Komga answers 204 for a series
+    /// that does not exist too, so callers read the series first.
+    pub fn mark_series_read(&self, series_id: &str) -> Result<()> {
+        validate_book_key(series_id)?;
+        self.acknowledge(
             Method::Post,
-            format_args!("/api/v1/libraries/{library_id}/scan{query}"),
-            "application/json",
+            format_args!("/api/v1/series/{series_id}/read-progress"),
             None,
-        )?;
+            204,
+        )
+    }
+
+    /// Deletes the signed-in user's progress on every book of a series, page positions included.
+    pub fn mark_series_unread(&self, series_id: &str) -> Result<()> {
+        validate_book_key(series_id)?;
+        self.acknowledge(
+            Method::Delete,
+            format_args!("/api/v1/series/{series_id}/read-progress"),
+            None,
+            204,
+        )
+    }
+
+    /// The signed-in account, or `None` on a server that predates Komga's v2 account API.
+    pub fn account(&self) -> Result<Option<UserDto>> {
+        self.get_optional_json("/api/v2/users/me")
+    }
+
+    /// The account's API keys without their secret values, or `None` on a server without the
+    /// v2 account API.
+    pub fn api_keys(&self) -> Result<Option<Vec<ApiKeyDto>>> {
+        self.get_optional_json("/api/v2/users/me/api-keys")
+    }
+
+    /// What `/actuator/info` reports about the server. Administrators only.
+    pub fn server_info(&self) -> Result<ServerInfoDto> {
+        let response =
+            self.execute_response(Method::Get, "/actuator/info", "application/json", None)?;
         if response.status == 403 {
-            return Err(error::Failure::Rejected(
-                "Komga denied the scan (HTTP 403). Scanning a library needs an administrator account."
-                    .to_owned(),
+            return Err(error::admin_required());
+        }
+        error::check_status(response.status, &self.auth)?;
+        parse(&response)
+    }
+
+    /// Every collection the account can see. A listing that is cut short or miscounted is
+    /// unreadable: category sync must never treat part of the server as all of it.
+    pub fn collections(&self) -> Result<Vec<CollectionDto>> {
+        let page: Paged<CollectionDto> = self.get_json("/api/v1/collections?unpaged=true")?;
+        let complete = !page.has_next()
+            && page
+                .total_elements
+                .is_none_or(|total| usize::try_from(total).ok() == Some(page.content.len()));
+        if complete {
+            Ok(page.content)
+        } else {
+            Err(error::unreadable_response())
+        }
+    }
+
+    /// One page of collections by name; `page` counts from 0.
+    pub fn collections_page(&self, page: i32, size: i32) -> Result<Paged<CollectionDto>> {
+        self.get_json(&format!(
+            "/api/v1/collections?page={page}&size={size}&sort=name,asc"
+        ))
+    }
+
+    pub fn collection(&self, collection_id: &str) -> Result<CollectionDto> {
+        validate_book_key(collection_id)?;
+        self.get_json(&format!("/api/v1/collections/{collection_id}"))
+    }
+
+    /// One page of a collection's visible series, in collection order.
+    pub fn collection_series_page(
+        &self,
+        collection_id: &str,
+        page: i32,
+        size: i32,
+    ) -> Result<Paged<SeriesDto>> {
+        validate_book_key(collection_id)?;
+        self.get_json(&format!(
+            "/api/v1/collections/{collection_id}/series?page={page}&size={size}"
+        ))
+    }
+
+    /// Replaces a collection's members with `series_ids`, in that order: Komga's PATCH is a
+    /// replacement, not a merge, so anything left out is removed. Komga refuses an empty list
+    /// (a collection cannot be emptied this way) and a duplicate. Needs an administrator account.
+    pub fn set_collection_series(&self, collection_id: &str, series_ids: &[String]) -> Result<()> {
+        validate_book_key(collection_id)?;
+        for id in series_ids {
+            validate_book_key(id)?;
+        }
+        let body = serde_json::to_vec(&json!({ "seriesIds": series_ids }))
+            .map_err(error::unencodable_request)?;
+        let response = self.execute_response(
+            Method::Patch,
+            format_args!("/api/v1/collections/{collection_id}"),
+            "application/json",
+            Some(body),
+        )?;
+        if response.status == 400 {
+            return Err(error::refused(
+                "collection.rejected",
+                "Komga rejected the collection change (HTTP 400). Nothing was changed.",
             ));
         }
-        error::check_acknowledged(response.status, 202, &self.auth)
+        error::check_admin_acknowledged(response.status, 204, &self.auth)
+    }
+
+    /// One page of read lists by name; `page` counts from 0.
+    pub fn readlists_page(&self, page: i32, size: i32) -> Result<Paged<ReadListDto>> {
+        self.get_json(&format!(
+            "/api/v1/readlists?page={page}&size={size}&sort=name,asc"
+        ))
+    }
+
+    pub fn readlist(&self, readlist_id: &str) -> Result<ReadListDto> {
+        validate_book_key(readlist_id)?;
+        self.get_json(&format!("/api/v1/readlists/{readlist_id}"))
+    }
+
+    /// One page of a read list's visible books, in read list order.
+    pub fn readlist_books_page(
+        &self,
+        readlist_id: &str,
+        page: i32,
+        size: i32,
+    ) -> Result<Paged<BookDto>> {
+        validate_book_key(readlist_id)?;
+        self.get_json(&format!(
+            "/api/v1/readlists/{readlist_id}/books?page={page}&size={size}"
+        ))
     }
 
     fn acknowledge(
@@ -302,6 +511,17 @@ impl<'h, H: Host> Client<'h, H> {
         let path = image_path(path)?;
         let response = self.execute(Method::Get, format_args!("/{path}"), IMAGE_ACCEPT, None)?;
         Ok(response.body)
+    }
+
+    /// Like [`Client::get_json`], but a 404 means the server doesn't offer the endpoint at all
+    /// (a Komga that predates the v2 account API) and is `None`, not an error.
+    fn get_optional_json<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>> {
+        let response = self.execute_response(Method::Get, path, "application/json", None)?;
+        if response.status == 404 {
+            return Ok(None);
+        }
+        error::check_status(response.status, &self.auth)?;
+        parse(&response).map(Some)
     }
 
     fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T> {

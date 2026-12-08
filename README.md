@@ -19,6 +19,7 @@ Then install the plugins you want from the repository.
 | Plugin | Type | Service |
 |---|---|---|
 | [Komga](plugins/komga) | manga | [Komga](https://komga.org), a self-hosted comics and manga server |
+| [Suwayomi](plugins/suwayomi) | manga | [Suwayomi](https://suwayomi.org), a self-hosted manga server with installable source extensions |
 
 ### Komga
 
@@ -28,7 +29,7 @@ Reads the libraries of your own Komga server.
 2. Open it in Browse and tap the settings button.
 3. Enter your **Server URL** (for example `https://komga.example.com`) and an **API key**. Create the key in Komga under *Account settings → API keys*. If you would rather sign in with an account, leave the API key empty and fill in **Username** and **Password**; an API key wins when both are set.
 
-The API key and password are stored as secrets, and a change in the settings applies to the next request without reinstalling the plugin. Komga 1.1.0 requires Ito 1.3.0 or later (plugin ABI 2). The plugin needs Komga 1.19 or later (1.20 for API keys) and metadata fixtures were captured from Komga 1.29.
+The API key and password are stored as secrets, and a change in the settings applies to the next request without reinstalling the plugin. Komga 1.4.0 requires Ito 1.9 or later (plugin ABI 3). The plugin needs Komga 1.19 or later (1.20 for API keys) and metadata fixtures were captured from Komga 1.29; the account, collection and server features were checked on Komga 1.30.
 
 What it does:
 
@@ -41,7 +42,29 @@ What it does:
 
 - **Read completion**: exposes an idempotent book-completion notification for supporting hosts. It sends only `completed: true`; partial-page updates, unread/reset operations, and other user metadata are not sent. Durable retries and confirmation after account/settings changes belong to the host. Older hosts remain read-only.
 
-- **Settings check**: on supporting hosts, the settings screen points out a missing server URL or incomplete sign-in as you type, and **Test connection** checks the address and sign-in shown with one read-only request, including a newly typed API key or password before you save it. Nothing is saved or changed on the server. Older hosts show the settings as before.
+- **Settings check**: on supporting hosts, the settings screen points out a missing server URL or incomplete sign-in as you type, and **Test connection** checks the address and sign-in shown with read-only requests, including a newly typed API key or password before you save it. It tells you which account is signed in and whether it is an administrator. Nothing is saved or changed on the server. Older hosts show the settings as before.
+- **Server Access**: Ito asks you to approve your Komga server, together with the account you entered, before any sync, management page, action or image request reaches it. Changing the API key, username or password asks again.
+- **Sync**: read state and page progress go both ways, and Ito's categories map onto Komga's collections. Collections are shared by everyone on the server and only administrators can change them, so category sync needs an administrator account. It never touches a collection Ito doesn't manage, never rewrites a collection that hides some of its series from your account, and can't remove the last series of a collection (Komga refuses an empty one). Komga has no library membership or bookmarks, so those aren't synced.
+- **Actions**: mark a series read or unread. Administrators can also scan, deep scan, analyze, refresh the metadata of or empty the trash of a library, analyze or refresh the metadata of a series or book, and clear Komga's task queue (which affects every user). Komga only queues these jobs, so Ito reports them as started, never finished. Accounts that aren't administrators see them disabled.
+- **Manage Server**: Libraries, Collections, Read lists, Account (your user, roles and the comment and date of each API key, never a key's value) and Server (version and task queue, for administrators), plus a link to Komga's web app.
+
+### Suwayomi
+
+Reads and manages your own Suwayomi server.
+
+1. Install **Suwayomi** from this repository.
+2. Open it in Browse and tap the settings button.
+3. Enter your **Server URL** (for example `http://192.168.1.20:4567`) and choose the **Sign-in mode** your server uses: *None*, *Basic authentication*, *Simple login* or *UI login*. For the last three, fill in **Username** and **Password**.
+
+The password is stored as a secret, and a change in the settings applies to the next request. Browsing works as soon as the server is set; Ito asks you to approve your server (and the account you entered) under **Server Access** before sync, Manage Server or actions reach it. Suwayomi 1.1.0 requires Ito 1.9 or later and was checked with Suwayomi-Server 2.4.
+
+What it does:
+
+- **Browse and search**: Home shows library updates, what you are reading and your library. The settings choose which source languages to offer and which sources (up to eight) to pin; each pinned source gets a Popular listing, a Latest listing where the source has one, and its own search filters. Adult sources are hidden unless you turn them on.
+- **Sync**: library membership, categories, read state, page progress and bookmarks, in both directions. Only the categories you map in Ito are changed on the server.
+- **Actions**: download titles on the server, remove them from its queue or delete its downloads, refresh a title from its source, change a title's server categories, search and manage the server's trackers, and export, validate or restore server backups.
+- **Manage Server**: Server downloads, Library update, Extensions, Extension stores, Source preferences, Server backups and Server trackers.
+- **Settings check**: **Test connection** reports the server's version and whether the sign-in mode you chose is the one it uses. Nothing is saved.
 
 ## Build locally
 

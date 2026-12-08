@@ -1,12 +1,10 @@
-//! Sync, actions and the Libraries page, against responses captured from a disposable Komga.
+//! Sync, against responses captured from a disposable Komga.
 //!
 //! The captured server held three synthetic series. Page numbers there are Komga's 1-based ones;
 //! Ito's are 0-based, which is what the sync requests below carry.
 
 use ito_rs::Error;
-use ito_rs::actions::{ActionOutcome, ActionRequest, ActionTarget};
 use ito_rs::error::ErrorCategory;
-use ito_rs::pages::PageRequest;
 use ito_rs::sync::{
     ChapterRef, EntryRef, ErrorCategoryWire, EventOutcome, MediaKindWire, PullScope, ReadOrigin,
     SyncEvent, SyncEventEnvelope, SyncEventResult, SyncPullRequest, SyncPullResponse,
@@ -14,19 +12,17 @@ use ito_rs::sync::{
 };
 use ito_rs::wire::Envelope;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 use crate::error::Failure;
 use crate::host::{HttpRequest, Method};
-use crate::testing::{BASE, FakeHost, fixtures, message};
-use crate::{actions, management, sync};
+use crate::sync;
+use crate::testing::{BASE, FakeHost, fixtures};
 
 const SERIES: &str = "0SEZQMZQY1X1N";
 const BETA: &str = "0SEZQMZR21QP5";
 const IN_PROGRESS: &str = "0SEZQMZQY1X1P";
 const COMPLETED: &str = "0SEZQMZQY1X1Q";
 const UNREAD: &str = "0SEZQMZR21QP4";
-const LIBRARY: &str = "0SEZQMZNY1J1K";
 
 fn book_url(id: &str) -> String {
     format!("{BASE}/api/v1/books/{id}")
@@ -138,17 +134,22 @@ fn outcome(result: &SyncEventResult) -> &EventOutcome {
 // ---- push ---------------------------------------------------------------------------------
 
 #[test]
-fn the_plugin_declares_only_the_topics_komga_can_hold() {
+fn the_plugin_declares_the_topics_komga_can_hold() {
     let info = sync::info();
     info.validate().unwrap();
+    // No library membership or bookmarks: Komga has neither. Collections are the categories.
     assert_eq!(
         info.push_topics,
-        [SyncTopic::ReadState, SyncTopic::PageProgress]
+        [
+            SyncTopic::Categories,
+            SyncTopic::ReadState,
+            SyncTopic::PageProgress
+        ]
     );
     assert_eq!(info.pull_topics, info.push_topics);
     assert_eq!(info.pull_scopes, [PullScope::Entry, PullScope::Library]);
     assert_eq!(info.kinds, [MediaKindWire::Manga]);
-    assert_eq!(info.categories, ito_rs::sync::CategoryModel::None);
+    assert_eq!(info.categories, ito_rs::sync::CategoryModel::Remote);
 }
 
 #[test]
@@ -356,10 +357,6 @@ fn events_komga_has_no_equivalent_for_are_unsupported_without_a_request() {
         vec![
             SyncEvent::LibraryAdded { at_ms: 1 },
             SyncEvent::LibraryRemoved { at_ms: 1 },
-            SyncEvent::CategoriesChanged {
-                categories: Vec::new(),
-                managed_remote_ids: None,
-            },
             SyncEvent::Bookmark {
                 chapter: chapter(UNREAD),
                 bookmarked: true,
@@ -498,10 +495,15 @@ fn an_entry_pull_reports_every_book_with_its_real_state() {
     assert_eq!(response.entries.len(), 1);
     let state = &response.entries[0];
     assert_eq!(state.entry, entry(SERIES));
-    // Komga has no library membership or categories to report: unknown, never false.
+    // Komga has no library membership to report, and categories were not asked for: unknown,
+    // never false. The stub carries what the series list already held.
+    assert_eq!((state.in_library, &state.category_ids), (None, &None));
+    let stub = state.stub.as_ref().expect("a stub");
+    assert_eq!(stub.title, "Alpha Series");
+    assert_eq!(stub.status, ito_rs::sync::RemoteStatus::Ongoing);
     assert_eq!(
-        (state.in_library, &state.category_ids, state.stub.is_some()),
-        (None, &None, false)
+        stub.cover.as_deref(),
+        Some("ito://com.atiinlabs.komga/api/v1/series/0SEZQMZQY1X1N/thumbnail")
     );
     assert!(state.chapters_complete);
     let keys: Vec<&str> = state.chapters.iter().map(|c| c.key.as_str()).collect();
@@ -742,203 +744,4 @@ fn a_library_pull_pages_with_a_cursor_and_rejects_a_bad_one() {
         assert!(sync::pull(&host, &pull_request(PullScope::Library, None, Some(cursor))).is_err());
         assert!(host.requests().is_empty(), "{cursor:?}");
     }
-}
-
-// ---- actions and management ----------------------------------------------------------------
-
-fn row(row_id: &str) -> ActionTarget {
-    ActionTarget::Row {
-        page_id: "libraries".into(),
-        row_id: row_id.into(),
-        params: BTreeMap::new(),
-    }
-}
-
-fn action(id: &str, target: ActionTarget, confirmed: bool) -> ActionRequest {
-    ActionRequest {
-        v: 1,
-        now_ms: 1,
-        target,
-        action_id: id.into(),
-        inputs: BTreeMap::new(),
-        confirmed,
-        invocation_id: None,
-        continuation: None,
-    }
-}
-
-fn scan_url(deep: bool) -> String {
-    format!(
-        "{BASE}/api/v1/libraries/{LIBRARY}/scan{}",
-        if deep { "?deep=true" } else { "" }
-    )
-}
-
-#[test]
-fn only_a_library_row_offers_scans_and_a_deep_scan_asks_first() {
-    let offered = actions::list(&row(LIBRARY));
-    let ids: Vec<&str> = offered.iter().map(|a| a.id.as_str()).collect();
-    assert_eq!(ids, [actions::SCAN, actions::SCAN_DEEP]);
-    assert!(offered[0].confirm.is_none());
-    assert!(offered[1].confirm.is_some());
-    ito_rs::actions::ActionsResponse {
-        v: 1,
-        actions: offered,
-    }
-    .validate()
-    .unwrap();
-    for target in [
-        ActionTarget::Source,
-        ActionTarget::Entry {
-            entry: entry(SERIES),
-        },
-        ActionTarget::Row {
-            page_id: "other".into(),
-            row_id: LIBRARY.into(),
-            params: BTreeMap::new(),
-        },
-    ] {
-        assert!(actions::list(&target).is_empty());
-    }
-}
-
-#[test]
-fn a_scan_is_started_not_finished() {
-    let host = FakeHost::configured().respond(Method::Post, &scan_url(false), 202, []);
-    let result = actions::run(&host, action(actions::SCAN, row(LIBRARY), false)).unwrap();
-    result.validate().unwrap();
-    assert_eq!(result.outcome, ActionOutcome::Started);
-    assert!(result.message.unwrap().contains("accepted"));
-    assert!(result.effects.is_empty());
-    let requests = host.requests();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].method, Method::Post);
-    assert!(requests[0].body.is_none());
-
-    let host = FakeHost::configured().respond(Method::Post, &scan_url(true), 202, []);
-    let result = actions::run(&host, action(actions::SCAN_DEEP, row(LIBRARY), true)).unwrap();
-    assert_eq!(result.outcome, ActionOutcome::Started);
-}
-
-#[test]
-fn a_scan_is_only_reported_when_komga_answers_202() {
-    let host =
-        FakeHost::configured().respond(Method::Post, &scan_url(false), 200, "<html>sign in</html>");
-    assert!(actions::run(&host, action(actions::SCAN, row(LIBRARY), false)).is_err());
-
-    let host =
-        FakeHost::configured().respond(Method::Post, &scan_url(false), 403, "private-content");
-    let error =
-        Error::from(actions::run(&host, action(actions::SCAN, row(LIBRARY), false)).unwrap_err());
-    assert_eq!(error.category(), ErrorCategory::Unauthorized);
-    assert!(message(error).contains("administrator"));
-
-    let host =
-        FakeHost::configured().respond(Method::Post, &scan_url(false), 404, "private-content");
-    let error =
-        Error::from(actions::run(&host, action(actions::SCAN, row(LIBRARY), false)).unwrap_err());
-    assert_eq!(error.category(), ErrorCategory::NotFound);
-}
-
-#[test]
-fn an_action_that_was_not_asked_for_properly_sends_nothing() {
-    let host = FakeHost::configured();
-    // A deep scan the host did not confirm.
-    assert!(actions::run(&host, action(actions::SCAN_DEEP, row(LIBRARY), false)).is_err());
-    // A row id that is not one token.
-    for id in ["../x", "a/b", "", "a?deep=true"] {
-        assert!(
-            actions::run(&host, action(actions::SCAN, row(id), false)).is_err(),
-            "{id:?}"
-        );
-    }
-    assert!(actions::run(&host, action(actions::SCAN, ActionTarget::Source, false)).is_err());
-    let mut with_input = action(actions::SCAN, row(LIBRARY), false);
-    with_input.inputs.insert(
-        "x".into(),
-        ito_rs::actions::InputValue::Toggle { value: true },
-    );
-    assert!(actions::run(&host, with_input).is_err());
-    let unknown =
-        Error::from(actions::run(&host, action("library.delete", row(LIBRARY), true)).unwrap_err());
-    assert_eq!(unknown.category(), ErrorCategory::Unsupported);
-    assert!(host.requests().is_empty());
-}
-
-fn page_request(cursor: Option<&str>, limit: u32) -> PageRequest {
-    PageRequest {
-        v: 1,
-        now_ms: 1,
-        page_id: "libraries".into(),
-        params: BTreeMap::new(),
-        cursor: cursor.map(str::to_owned),
-        query: None,
-        filters: BTreeMap::new(),
-        limit,
-    }
-}
-
-#[test]
-fn the_libraries_page_lists_libraries_with_their_scan_actions() {
-    management::index().validate().unwrap();
-    assert_eq!(management::index().entries[0].id, "libraries");
-
-    let host = FakeHost::configured().respond(
-        Method::Get,
-        &format!("{BASE}/api/v1/libraries"),
-        200,
-        fixtures::PLATFORM_LIBRARIES,
-    );
-    let page = management::page(&host, &page_request(None, 50)).unwrap();
-    page.validate().unwrap();
-    assert_eq!(page.next_cursor, None);
-    assert!(page.empty.is_none());
-    let rows = &page.sections[0].rows;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(
-        (rows[0].id.as_str(), rows[0].title.as_str()),
-        (LIBRARY, "Synthetic")
-    );
-    assert_eq!(rows[0].subtitle.as_deref(), Some("/data"));
-    // Tapping a row never starts a scan.
-    assert!(rows[0].primary_action.is_none() && rows[0].navigation.is_none());
-    let ids: Vec<&str> = rows[0].actions.iter().map(|a| a.id.as_str()).collect();
-    assert_eq!(ids, [actions::SCAN, actions::SCAN_DEEP]);
-}
-
-#[test]
-fn the_libraries_page_pages_flags_unavailable_libraries_and_says_when_empty() {
-    let library: Value = serde_json::from_str(fixtures::PLATFORM_LIBRARIES).unwrap();
-    let mut second = library[0].clone();
-    second["id"] = json!("SECOND");
-    second["name"] = json!("  ");
-    second["unavailable"] = json!(true);
-    let both = json!([library[0].clone(), second]).to_string();
-    let host =
-        FakeHost::configured().respond(Method::Get, &format!("{BASE}/api/v1/libraries"), 200, both);
-    let first = management::page(&host, &page_request(None, 1)).unwrap();
-    assert_eq!(first.sections[0].rows.len(), 1);
-    assert_eq!(first.next_cursor.as_deref(), Some("1"));
-    let next = management::page(&host, &page_request(Some("1"), 1)).unwrap();
-    next.validate().unwrap();
-    let row = &next.sections[0].rows[0];
-    // A library without a name is shown by its id; an unreachable folder is flagged.
-    assert_eq!(row.title, "SECOND");
-    assert_eq!(row.badges.len(), 1);
-    assert_eq!(row.status, ito_rs::pages::RowStatus::Warning);
-    assert_eq!(next.next_cursor, None);
-    assert!(management::page(&host, &page_request(Some("3"), 1)).is_err());
-    assert!(management::page(&host, &page_request(Some("x"), 1)).is_err());
-
-    let host =
-        FakeHost::configured().respond(Method::Get, &format!("{BASE}/api/v1/libraries"), 200, "[]");
-    let page = management::page(&host, &page_request(None, 50)).unwrap();
-    page.validate().unwrap();
-    assert!(page.empty.is_some() && page.sections[0].rows.is_empty());
-
-    let mut other = page_request(None, 50);
-    other.page_id = "downloads".into();
-    let requests_before = host.requests().len();
-    assert!(management::page(&host, &other).is_err());
-    assert_eq!(host.requests().len(), requests_before);
 }

@@ -1,7 +1,7 @@
 //! Test support: a scripted [`Host`] and the Komga responses the tests replay.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use ito_rs::net::NetResponse;
 use ito_rs::{Error, Result};
@@ -55,6 +55,24 @@ pub mod fixtures {
     pub const PLATFORM_SERIES_LIST: &str =
         include_str!("../tests/fixtures/platform_series_list.json");
     pub const PLATFORM_LIBRARIES: &str = include_str!("../tests/fixtures/platform_libraries.json");
+
+    /// Komga 1.30.2 on a second disposable server: an administrator and a plain user, two
+    /// collections (`Favorites`, `Weekend`), a read list over two Alpha books, two API keys
+    /// (their secret values replaced by a marker no real key has) and `/actuator/info`. The
+    /// restricted listing is what a user who may not see one series gets: `Mixed` holds an
+    /// Alpha and a Beta series, and shows `filtered` with only Alpha.
+    pub const USER_ADMIN: &str = include_str!("../tests/fixtures/user_admin.json");
+    pub const USER_STANDARD: &str = include_str!("../tests/fixtures/user_standard.json");
+    pub const COLLECTIONS: &str = include_str!("../tests/fixtures/collections.json");
+    pub const COLLECTIONS_RESTRICTED: &str =
+        include_str!("../tests/fixtures/collections_restricted.json");
+    pub const COLLECTION_SERIES: &str = include_str!("../tests/fixtures/collection_series.json");
+    pub const READLISTS: &str = include_str!("../tests/fixtures/readlists.json");
+    pub const READLIST_BOOKS: &str = include_str!("../tests/fixtures/readlist_books.json");
+    pub const API_KEYS: &str = include_str!("../tests/fixtures/api_keys.json");
+    pub const SERVER_INFO: &str = include_str!("../tests/fixtures/server_info.json");
+    /// The marker standing in for each API key's secret value in [`API_KEYS`].
+    pub const API_KEY_SECRET: &str = "REDACTED-NOT-A-REAL-KEY";
 }
 
 /// The text of a plugin error (an [`Error`] or a [`crate::error::Failure`]), which must be one
@@ -76,6 +94,9 @@ enum Outcome {
         status: i32,
         body: Vec<u8>,
     },
+    /// The same request answered differently each time, in order; the last answer repeats.
+    /// A read, a write and the read that checks it need this.
+    Sequence(RefCell<VecDeque<(i32, Vec<u8>)>>),
     /// The host could not make the request at all.
     Fail,
 }
@@ -170,6 +191,17 @@ impl FakeHost {
         self.respond(method, &format!("{BASE}{path}"), 200, fixture)
     }
 
+    /// Answers `method url` with each of `responses` in turn, then keeps repeating the last.
+    pub fn respond_in_turn(self, method: Method, url: &str, responses: &[(i32, &str)]) -> Self {
+        assert!(!responses.is_empty(), "a sequence needs an answer");
+        let queue = responses
+            .iter()
+            .map(|(status, body)| (*status, body.as_bytes().to_vec()))
+            .collect();
+        self.add_route(method, url, Outcome::Sequence(RefCell::new(queue)));
+        self
+    }
+
     /// Makes `method url` fail the way a dead connection does.
     pub fn fail(self, method: Method, url: &str) -> Self {
         self.add_route(method, url, Outcome::Fail);
@@ -221,6 +253,19 @@ impl Host for FakeHost {
                 headers: HashMap::new(),
                 body: body.clone(),
             }),
+            Outcome::Sequence(queue) => {
+                let mut queue = queue.borrow_mut();
+                let (status, body) = if queue.len() > 1 {
+                    queue.pop_front().expect("a scripted answer")
+                } else {
+                    queue.front().cloned().expect("a scripted answer")
+                };
+                Ok(NetResponse {
+                    status,
+                    headers: HashMap::new(),
+                    body,
+                })
+            }
             // As the SDK reports a request the host couldn't make.
             Outcome::Fail => Err(Error::Net("connection failed".to_owned())),
         }
