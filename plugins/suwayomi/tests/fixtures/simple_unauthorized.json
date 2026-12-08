@@ -1,0 +1,7 @@
+{
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": "{\"errors\":[{\"message\":\"Exception while fetching data (/settings) : Unauthorized\\r\\n\\r\\nexample.server.server.user.UnauthorizedException: Unauthorized\",\"locations\":[{\"line\":1,\"column\":19}],\"path\":[\"settings\"]}]}"
+}

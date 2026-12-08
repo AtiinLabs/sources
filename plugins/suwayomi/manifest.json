@@ -1,0 +1,18 @@
+{
+    "id": "com.atiinlabs.suwayomi",
+    "name": "Suwayomi",
+    "version": "1.1.0",
+    "min_app_version": "1.9.0",
+    "url": "https://suwayomi.org",
+    "sourceUrl": "https://github.com/AtiinLabs/sources",
+    "contentRating": 0,
+    "nsfw": 0,
+    "language": "en",
+    "languages": [
+        "en"
+    ],
+    "type": "manga",
+    "author": "AtiinLabs",
+    "description": "Read and manage your self-hosted Suwayomi server in Ito.",
+    "features": ["sync_push", "sync_pull", "actions", "pages", "user_origin", "action_inputs", "action_host_steps", "sync_categories_scoped"]
+}

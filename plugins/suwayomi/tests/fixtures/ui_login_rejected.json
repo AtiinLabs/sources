@@ -1,0 +1,7 @@
+{
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": "{\"errors\":[{\"message\":\"Exception while fetching data (/login) : Incorrect username or password.\\r\\n\\r\\njava.lang.Exception: Incorrect username or password.\",\"locations\":[{\"line\":1,\"column\":39}],\"path\":[\"login\"]}]}"
+}

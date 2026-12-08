@@ -1,0 +1,8 @@
+{
+ "status": 404,
+ "headers": {
+  "Content-Type": "text/plain",
+  "WWW-Authenticate": "Basic"
+ },
+ "body": "Not Found"
+}

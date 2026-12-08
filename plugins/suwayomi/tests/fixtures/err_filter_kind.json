@@ -1,0 +1,1 @@
+{"data":{"fetchSourceManga":null},"errors":[{"message":"Exception while fetching data (/fetchSourceManga) : Expected sort state change at position 0\r\n\r\njava.lang.Exception: Expected sort state change at position 0","locations":[{"line":1,"column":51}],"path":["fetchSourceManga"]}]}

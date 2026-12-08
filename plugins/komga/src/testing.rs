@@ -40,6 +40,21 @@ pub mod fixtures {
     pub const BOOKS_ONDECK: &str = include_str!("../tests/fixtures/books_ondeck.json");
     pub const PAGES_NIGHT_HARBOR_V01: &str =
         include_str!("../tests/fixtures/pages_night_harbor_v01.json");
+
+    /// Komga 1.30.2 on a disposable server holding three synthetic series of three five-page
+    /// archives each. Alpha v01 is on page 2, Alpha v02 is read and Alpha v03 is unread; Beta
+    /// v01 is on page 1 and Gamma has no progress at all.
+    pub const PLATFORM_BOOK_IN_PROGRESS: &str =
+        include_str!("../tests/fixtures/platform_book_in_progress.json");
+    pub const PLATFORM_BOOK_COMPLETED: &str =
+        include_str!("../tests/fixtures/platform_book_completed.json");
+    pub const PLATFORM_BOOK_UNREAD: &str =
+        include_str!("../tests/fixtures/platform_book_unread.json");
+    pub const PLATFORM_BOOKS_ALPHA: &str =
+        include_str!("../tests/fixtures/platform_books_alpha.json");
+    pub const PLATFORM_SERIES_LIST: &str =
+        include_str!("../tests/fixtures/platform_series_list.json");
+    pub const PLATFORM_LIBRARIES: &str = include_str!("../tests/fixtures/platform_libraries.json");
 }
 
 /// The text of a plugin error (an [`Error`] or a [`crate::error::Failure`]), which must be one
@@ -68,6 +83,8 @@ enum Outcome {
 struct Route {
     method: Method,
     url: String,
+    /// When set, only a request whose body contains this text matches.
+    body_contains: Option<String>,
     outcome: Outcome,
 }
 
@@ -126,6 +143,28 @@ impl FakeHost {
         );
     }
 
+    /// Answers `method url` with `status` and `body`, but only for a request whose body contains
+    /// `needle`: the same endpoint answers differently for different queries.
+    pub fn respond_to_body(
+        self,
+        method: Method,
+        url: &str,
+        needle: &str,
+        status: i32,
+        body: impl AsRef<[u8]>,
+    ) -> Self {
+        self.routes.borrow_mut().push(Route {
+            method,
+            url: url.to_owned(),
+            body_contains: Some(needle.to_owned()),
+            outcome: Outcome::Respond {
+                status,
+                body: body.as_ref().to_vec(),
+            },
+        });
+        self
+    }
+
     /// Answers `method {BASE}{path}` with a captured response.
     pub fn json(self, method: Method, path: &str, fixture: &str) -> Self {
         self.respond(method, &format!("{BASE}{path}"), 200, fixture)
@@ -141,6 +180,7 @@ impl FakeHost {
         self.routes.borrow_mut().push(Route {
             method,
             url: url.to_owned(),
+            body_contains: None,
             outcome,
         });
     }
@@ -162,7 +202,16 @@ impl Host for FakeHost {
         let route = routes
             .iter()
             .rev()
-            .find(|route| route.method == request.method && route.url == request.url)
+            .find(|route| {
+                route.method == request.method
+                    && route.url == request.url
+                    && route.body_contains.as_ref().is_none_or(|needle| {
+                        request
+                            .body
+                            .as_deref()
+                            .is_some_and(|body| String::from_utf8_lossy(body).contains(needle))
+                    })
+            })
             .unwrap_or_else(|| {
                 panic!("no route scripted for {:?} {}", request.method, request.url)
             });

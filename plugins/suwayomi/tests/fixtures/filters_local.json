@@ -1,0 +1,1 @@
+{"data":{"sources":{"nodes":[{"id":"0","filters":[{"__typename":"SortFilter","name":"Order by","sortDefault":{"index":0,"ascending":true},"sortValues":["Title","Date"]}]}]}}}

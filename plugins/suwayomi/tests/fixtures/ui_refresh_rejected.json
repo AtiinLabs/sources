@@ -1,0 +1,7 @@
+{
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": "{\"errors\":[{\"message\":\"Exception while fetching data (/refreshToken) : The token was expected to have 3 parts, but got 0.\\r\\n\\r\\ncom.auth0.jwt.exceptions.JWTDecodeException: The token was expected to have 3 parts, but got 0.\",\"locations\":[{\"line\":1,\"column\":48}],\"path\":[\"refreshToken\"]}]}"
+}

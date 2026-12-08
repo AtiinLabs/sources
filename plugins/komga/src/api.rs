@@ -3,7 +3,7 @@
 //! A [`Client`] is built per operation from the current settings (see [`Client::connect`]),
 //! so it never holds on to a stale server URL or credential.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ito_rs::net::NetResponse;
 use serde::de::DeserializeOwned;
@@ -20,10 +20,21 @@ pub const PAGE_SIZE: i32 = 20;
 /// A series' books are fetched in pages of this size until it is exhausted.
 const BOOKS_PAGE_SIZE: i32 = 500;
 
+/// The most pages a strict book listing follows before giving up, so a server that never says
+/// it is done cannot keep the plugin asking.
+const MAX_BOOK_PAGES: i32 = 100;
+
 /// `Accept` for covers and pages: the formats iOS decodes, then anything else Komga serves as is.
 pub const IMAGE_ACCEPT: &str = "image/jpeg,image/png,image/webp,image/*";
 
-const SORT_BY_TITLE: &str = "&sort=metadata.titleSort,asc";
+/// Series by title, then by when Komga first saw them, so series with the same title keep one
+/// order from page to page. Komga ignores sort properties it does not know (`id` is one), so only
+/// properties it honours are named.
+const SORT_BY_TITLE: &str = "&sort=metadata.titleSort,asc&sort=created,asc";
+
+/// Books in reading order, then by file path, which is unique, so books with the same number
+/// keep one order from page to page.
+const BOOKS_SORT: &str = "&sort=metadata.numberSort,asc&sort=url,asc";
 
 /// Which series to list.
 pub enum SeriesQuery<'a> {
@@ -74,6 +85,16 @@ impl<'h, H: Host> Client<'h, H> {
 
     /// One page of series. `page` is 1-based, as Ito counts; Komga counts from 0.
     pub fn series_page(&self, query: SeriesQuery<'_>, page: i32) -> Result<Paged<SeriesDto>> {
+        self.series_page_at(query, (page - 1).max(0), PAGE_SIZE)
+    }
+
+    /// `size` series from the 0-based page `page`.
+    pub fn series_page_at(
+        &self,
+        query: SeriesQuery<'_>,
+        page: i32,
+        size: i32,
+    ) -> Result<Paged<SeriesDto>> {
         let (sort, body) = match query {
             SeriesQuery::All => (SORT_BY_TITLE, json!({})),
             SeriesQuery::Library(id) => (
@@ -82,14 +103,14 @@ impl<'h, H: Host> Client<'h, H> {
             ),
             SeriesQuery::Search(text) => ("", json!({ "fullTextSearch": text })),
         };
-        let page = (page - 1).max(0);
         self.post_json(
-            &format!("/api/v1/series/list?page={page}&size={PAGE_SIZE}{sort}"),
+            &format!("/api/v1/series/list?page={page}&size={size}{sort}"),
             &body,
         )
     }
 
     pub fn series(&self, id: &str) -> Result<SeriesDto> {
+        validate_book_key(id)?;
         self.get_json(&format!("/api/v1/series/{id}"))
     }
 
@@ -100,9 +121,7 @@ impl<'h, H: Host> Client<'h, H> {
         let mut books = Vec::new();
         for page in 0.. {
             let batch: Paged<BookDto> = self.post_json(
-                &format!(
-                    "/api/v1/books/list?page={page}&size={BOOKS_PAGE_SIZE}&sort=metadata.numberSort,asc"
-                ),
+                &format!("/api/v1/books/list?page={page}&size={BOOKS_PAGE_SIZE}{BOOKS_SORT}"),
                 &body,
             )?;
             let has_next = batch.has_next() && !batch.content.is_empty();
@@ -112,6 +131,122 @@ impl<'h, H: Host> Client<'h, H> {
             }
         }
         Ok(books)
+    }
+
+    /// Every book of a series, or an error: a sync snapshot that claims to be complete must be.
+    /// A listing that says more is coming but sends nothing, repeats a book, or ends short of
+    /// the total Komga reports is unreadable, not a smaller series.
+    pub fn series_books_complete(&self, series_id: &str) -> Result<Vec<BookDto>> {
+        validate_book_key(series_id)?;
+        let body = json!({ "condition": { "seriesId": { "operator": "is", "value": series_id } } });
+        let mut books: Vec<BookDto> = Vec::new();
+        let mut seen = HashSet::new();
+        for page in 0..MAX_BOOK_PAGES {
+            let batch: Paged<BookDto> = self.post_json(
+                &format!("/api/v1/books/list?page={page}&size={BOOKS_PAGE_SIZE}{BOOKS_SORT}"),
+                &body,
+            )?;
+            let has_next = batch.has_next();
+            if has_next && batch.content.is_empty() {
+                return Err(error::unreadable_response());
+            }
+            for book in batch.content {
+                if !seen.insert(book.id.clone()) {
+                    return Err(error::unreadable_response());
+                }
+                books.push(book);
+            }
+            if !has_next {
+                let total_matches = batch
+                    .total_elements
+                    .is_none_or(|total| usize::try_from(total).ok() == Some(books.len()));
+                return if total_matches {
+                    Ok(books)
+                } else {
+                    Err(error::unreadable_response())
+                };
+            }
+        }
+        Err(error::unreadable_response())
+    }
+
+    /// One book, with the signed-in user's progress.
+    pub fn book(&self, book_id: &str) -> Result<BookDto> {
+        validate_book_key(book_id)?;
+        self.get_json(&format!("/api/v1/books/{book_id}"))
+    }
+
+    /// Sets the reading position to `page`, which Komga counts from 1. Reaching a book's last
+    /// page completes it, as it does in Komga's own readers.
+    pub fn set_page(&self, book_id: &str, page: i64) -> Result<()> {
+        validate_book_key(book_id)?;
+        let body =
+            serde_json::to_vec(&json!({ "page": page })).map_err(error::unencodable_request)?;
+        self.acknowledge(
+            Method::Patch,
+            format_args!("/api/v1/books/{book_id}/read-progress"),
+            Some(body),
+            204,
+        )
+    }
+
+    /// Completes a book without sending a page number or changing any other user metadata. A 400
+    /// is Komga declining this book (one it cannot read), which is not an error to retry.
+    pub fn complete(&self, book_id: &str) -> Result<()> {
+        validate_book_key(book_id)?;
+        let response = self.execute_response(
+            Method::Patch,
+            format_args!("/api/v1/books/{book_id}/read-progress"),
+            "application/json",
+            Some(br#"{"completed":true}"#.to_vec()),
+        )?;
+        if response.status == 400 {
+            return Err(ito_rs::Error::Unsupported.into());
+        }
+        error::check_acknowledged(response.status, 204, &self.auth)
+    }
+
+    /// Makes a book unread by deleting its progress. `{"completed":false}` is not an unread
+    /// request: Komga rejects it and keeps the book completed.
+    pub fn clear_progress(&self, book_id: &str) -> Result<()> {
+        validate_book_key(book_id)?;
+        self.acknowledge(
+            Method::Delete,
+            format_args!("/api/v1/books/{book_id}/read-progress"),
+            None,
+            204,
+        )
+    }
+
+    /// Asks Komga to scan a library. The 202 only says the scan was queued, not that it ran;
+    /// scanning needs an administrator account.
+    pub fn scan_library(&self, library_id: &str, deep: bool) -> Result<()> {
+        validate_book_key(library_id)?;
+        let query = if deep { "?deep=true" } else { "" };
+        let response = self.execute_response(
+            Method::Post,
+            format_args!("/api/v1/libraries/{library_id}/scan{query}"),
+            "application/json",
+            None,
+        )?;
+        if response.status == 403 {
+            return Err(error::Failure::Rejected(
+                "Komga denied the scan (HTTP 403). Scanning a library needs an administrator account."
+                    .to_owned(),
+            ));
+        }
+        error::check_acknowledged(response.status, 202, &self.auth)
+    }
+
+    fn acknowledge(
+        &self,
+        method: Method,
+        path: impl std::fmt::Display,
+        body: Option<Vec<u8>>,
+        expected: i32,
+    ) -> Result<()> {
+        let response = self.execute_response(method, path, "application/json", body)?;
+        error::check_acknowledged(response.status, expected, &self.auth)
     }
 
     /// Books the user started and has not finished, most recently read first.
@@ -220,18 +355,7 @@ impl<'h, H: Host> Client<'h, H> {
 /// Validate the opaque key as one URL-safe token before reading credentials or making a request.
 pub fn complete_book(host: &impl Host, book_key: &str) -> Result<()> {
     validate_book_key(book_key)?;
-    let client = Client::connect(host)?;
-    let response = client.execute_response(
-        Method::Patch,
-        format_args!("/api/v1/books/{book_key}/read-progress"),
-        "application/json",
-        Some(br#"{"completed":true}"#.to_vec()),
-    )?;
-    if response.status == 400 {
-        return Err(ito_rs::Error::Unsupported.into());
-    }
-    error::check_status(response.status, &client.auth)?;
-    Ok(())
+    Client::connect(host)?.complete(book_key)
 }
 
 /// Checks an opaque book identifier before a caller loads or attaches credentials.
@@ -674,7 +798,7 @@ mod tests {
     fn listing_all_series_is_sorted_by_title_and_has_no_condition() {
         let host = FakeHost::configured().json(
             Method::Post,
-            "/api/v1/series/list?page=0&size=20&sort=metadata.titleSort,asc",
+            "/api/v1/series/list?page=0&size=20&sort=metadata.titleSort,asc&sort=created,asc",
             fixtures::SERIES_LIST,
         );
         let page = Client::connect(&host)
@@ -697,7 +821,7 @@ mod tests {
     fn listing_a_library_filters_by_library_id() {
         let host = FakeHost::configured().json(
             Method::Post,
-            "/api/v1/series/list?page=2&size=20&sort=metadata.titleSort,asc",
+            "/api/v1/series/list?page=2&size=20&sort=metadata.titleSort,asc&sort=created,asc",
             fixtures::SERIES_LIST,
         );
         Client::connect(&host)
@@ -755,7 +879,7 @@ mod tests {
     fn a_page_that_is_not_last_reports_a_next_page() {
         let host = FakeHost::configured().json(
             Method::Post,
-            "/api/v1/series/list?page=0&size=20&sort=metadata.titleSort,asc",
+            "/api/v1/series/list?page=0&size=20&sort=metadata.titleSort,asc&sort=created,asc",
             fixtures::SERIES_LIST_FIRST_PAGE,
         );
         let page = Client::connect(&host)
@@ -785,7 +909,7 @@ mod tests {
     fn a_series_books_come_back_in_reading_order_from_one_request() {
         let host = FakeHost::configured().json(
             Method::Post,
-            "/api/v1/books/list?page=0&size=500&sort=metadata.numberSort,asc",
+            "/api/v1/books/list?page=0&size=500&sort=metadata.numberSort,asc&sort=url,asc",
             fixtures::BOOKS_NIGHT_HARBOR,
         );
         let books = Client::connect(&host)
@@ -819,13 +943,13 @@ mod tests {
         let host = FakeHost::configured()
             .respond(
                 Method::Post,
-                "https://komga.test/api/v1/books/list?page=0&size=500&sort=metadata.numberSort,asc",
+                "https://komga.test/api/v1/books/list?page=0&size=500&sort=metadata.numberSort,asc&sort=url,asc",
                 200,
                 &first,
             )
             .respond(
                 Method::Post,
-                "https://komga.test/api/v1/books/list?page=1&size=500&sort=metadata.numberSort,asc",
+                "https://komga.test/api/v1/books/list?page=1&size=500&sort=metadata.numberSort,asc&sort=url,asc",
                 200,
                 &second,
             );
@@ -849,7 +973,7 @@ mod tests {
     fn paging_stops_when_a_server_claims_more_pages_but_sends_none() {
         let host = FakeHost::configured().respond(
             Method::Post,
-            "https://komga.test/api/v1/books/list?page=0&size=500&sort=metadata.numberSort,asc",
+            "https://komga.test/api/v1/books/list?page=0&size=500&sort=metadata.numberSort,asc&sort=url,asc",
             200,
             r#"{"content":[],"last":false}"#,
         );

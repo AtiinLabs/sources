@@ -1,0 +1,1 @@
+{"errors":[{"message":"Validation error (FieldUndefined@[nope]) : Field 'nope' in type 'Query' is undefined","locations":[{"line":1,"column":2}],"extensions":{}}]}

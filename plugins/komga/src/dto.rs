@@ -29,6 +29,10 @@ pub struct Paged<T> {
     /// misbehaving server cannot make the plugin page forever.
     #[serde(default)]
     pub last: Option<bool>,
+    /// How many results match in all, when Komga says. Strict readers compare it with what
+    /// they collected, so a short or repeated page is noticed.
+    #[serde(default, rename = "totalElements")]
+    pub total_elements: Option<i64>,
 }
 
 impl<T> Paged<T> {
@@ -42,6 +46,12 @@ pub struct LibraryDto {
     pub id: String,
     #[serde(default, deserialize_with = "or_default")]
     pub name: String,
+    /// The folder the library reads on the server.
+    #[serde(default, deserialize_with = "or_default")]
+    pub root: String,
+    /// Set when Komga cannot reach the library's folder.
+    #[serde(default, deserialize_with = "or_default")]
+    pub unavailable: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,6 +67,12 @@ pub struct SeriesDto {
     pub metadata: SeriesMetadataDto,
     #[serde(default, deserialize_with = "or_default")]
     pub books_metadata: BooksMetadataDto,
+    /// Aggregate counts. They only say whether a series is worth opening; chapter state always
+    /// comes from its books.
+    #[serde(default, deserialize_with = "or_default")]
+    pub books_read_count: i64,
+    #[serde(default, deserialize_with = "or_default")]
+    pub books_in_progress_count: i64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -117,6 +133,11 @@ pub struct BookDto {
     pub media: MediaDto,
     #[serde(default, deserialize_with = "or_default")]
     pub metadata: BookMetadataDto,
+    /// The signed-in user's progress. `null` means the book is unread, not that it is missing.
+    /// A response whose progress lacks its page or completion flag does not parse: an unreadable
+    /// state must never be taken for an unread one.
+    #[serde(default)]
+    pub read_progress: Option<ReadProgressDto>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -131,6 +152,21 @@ pub struct MediaDto {
     /// An EPUB whose pages are images, so Komga can serve them like an image archive.
     #[serde(default, deserialize_with = "or_default")]
     pub epub_divina_compatible: bool,
+    /// How many pages Komga serves for the book; 0 when it never analysed the file.
+    #[serde(default, deserialize_with = "or_default")]
+    pub pages_count: i64,
+}
+
+/// A book's reading progress.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadProgressDto {
+    /// 1-based, as Komga counts pages.
+    pub page: i64,
+    pub completed: bool,
+    /// When the progress last changed, as `YYYY-MM-DDTHH:MM:SSZ`.
+    #[serde(default, deserialize_with = "or_default")]
+    pub read_date: String,
 }
 
 #[derive(Debug, Default, Deserialize)]

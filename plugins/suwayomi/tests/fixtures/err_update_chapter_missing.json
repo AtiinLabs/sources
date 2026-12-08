@@ -1,0 +1,1 @@
+{"data":{"updateChapter":null},"errors":[{"message":"Exception while fetching data (/updateChapter) : Collection is empty.\r\n\r\njava.util.NoSuchElementException: Collection is empty.","locations":[{"line":1,"column":50}],"path":["updateChapter"]}]}
