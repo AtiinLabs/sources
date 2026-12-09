@@ -1,6 +1,6 @@
 [package]
 name = "kavita"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 description = "Ito plugin that reads and syncs a self-hosted Kavita server."
 license = "MIT"
