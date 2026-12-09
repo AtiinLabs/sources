@@ -30,7 +30,7 @@ Reads the libraries of your own Komga server.
 2. Open it in Browse and tap the settings button.
 3. Enter your **Server URL** (for example `https://komga.example.com`) and an **API key**. Create the key in Komga under *Account settings → API keys*. If you would rather sign in with an account, leave the API key empty and fill in **Username** and **Password**; an API key wins when both are set.
 
-The API key and password are stored as secrets, and a change in the settings applies to the next request without reinstalling the plugin. Komga 1.4.1 requires Ito 1.9 or later (plugin ABI 3). The plugin needs Komga 1.19 or later (1.20 for API keys) and metadata fixtures were captured from Komga 1.29; the account, collection and server features were checked on Komga 1.30.
+The API key and password are stored as secrets, and a change in the settings applies to the next request without reinstalling the plugin. Komga 1.4.2 requires Ito 1.9 or later (plugin ABI 3). The plugin needs Komga 1.19 or later (1.20 for API keys) and metadata fixtures were captured from Komga 1.29; the account, collection and server features were checked on Komga 1.30.
 
 What it does:
 
@@ -57,7 +57,7 @@ Reads the libraries of your own Kavita server.
 2. Open it in Browse and tap the settings button.
 3. Enter your **Server URL** (for example `https://kavita.example.com`) and an **API key**. Create the key in Kavita under *User settings → Manage auth keys*. If you would rather sign in with an account, leave the API key empty and fill in **Username** and **Password**; an API key wins when both are set.
 
-The API key and password are stored as secrets, and a change in the settings applies to the next request. Browsing works as soon as the server is set; Ito asks you to approve your server under **Server Access** before sync, Manage Server, actions, covers or pages reach it. Changing the API key, username or password asks again. Kavita 1.0.0 requires Ito 1.9 or later (plugin ABI 3) and was checked with Kavita 0.9.1.
+The API key and password are stored as secrets, and a change in the settings applies to the next request. Browsing works as soon as the server is set; Ito asks you to approve your server under **Server Access** before sync, Manage Server, actions, covers or pages reach it. Changing the API key, username or password asks again. Kavita 1.0.1 requires Ito 1.9 or later (plugin ABI 3) and was checked with Kavita 0.9.1.
 
 What it does:
 
@@ -79,7 +79,7 @@ Reads and manages your own Suwayomi server.
 2. Open it in Browse and tap the settings button.
 3. Enter your **Server URL** (for example `http://192.168.1.20:4567`) and choose the **Sign-in mode** your server uses: *None*, *Basic authentication*, *Simple login* or *UI login*. For the last three, fill in **Username** and **Password**.
 
-The password is stored as a secret, and a change in the settings applies to the next request. Browsing works as soon as the server is set; Ito asks you to approve your server (and the account you entered) under **Server Access** before sync, Manage Server or actions reach it. Suwayomi 1.1.0 requires Ito 1.9 or later and was checked with Suwayomi-Server 2.4.
+The password is stored as a secret, and a change in the settings applies to the next request. Browsing works as soon as the server is set; Ito asks you to approve your server (and the account you entered) under **Server Access** before sync, Manage Server or actions reach it. Suwayomi 1.1.1 requires Ito 1.9 or later and was checked with Suwayomi-Server 2.4.
 
 What it does:
 

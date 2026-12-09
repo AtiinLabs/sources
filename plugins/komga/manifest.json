@@ -1,7 +1,7 @@
 {
     "id": "com.atiinlabs.komga",
     "name": "Komga",
-    "version": "1.4.1",
+    "version": "1.4.2",
     "min_app_version": "1.9.0",
     "url": "https://komga.org",
     "sourceUrl": "https://github.com/AtiinLabs/sources",
@@ -14,5 +14,6 @@
     "type": "manga",
     "author": "AtiinLabs",
     "description": "Read your self-hosted Komga library in Ito, keep reading progress and categories in sync, and manage libraries, collections and your account.",
+    "summary": "Comics and manga server",
     "features": ["sync_push", "sync_pull", "actions", "pages", "user_origin", "sync_categories_scoped"]
 }
