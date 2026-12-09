@@ -14,7 +14,7 @@ env:
   # The ito-pkg revision that packs the plugins, verifies the packages and builds the repository
   # index. It accepts the Ito 1.8 host imports (`net_v3`, `protected` and the rest) and copies each
   # manifest's optional one-line `summary` into the index.
-  ITO_PKG_REV: 28ad371fcba70c3058a242080e666dadb2d55d9e
+  ITO_PKG_REV: ede576fd0430ac81c4213d019768415a28117da2
   # When set to an ABI number, `ito-pkg pack` (through its environment variable) and
   # `ito-pkg verify` (through `--expect-abi`) fail for any plugin built for a different ABI.
   ITO_EXPECTED_ABI: "3"
